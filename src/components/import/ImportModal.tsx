@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Upload, FileSpreadsheet, Check, Plus, RefreshCw, Trash2, Building2, Layers, AlertCircle } from 'lucide-react';
+import { Upload, FileSpreadsheet, Check, Plus, RefreshCw, Trash2, Building2, Layers, AlertCircle, Clock, Lock } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -199,7 +199,7 @@ export const ImportModal = ({ open, onOpenChange }: ImportModalProps) => {
                 Für welche Abteilung möchtest du Daten importieren?
               </p>
               
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-3 gap-4">
                 <button
                   onClick={() => setSource('client-hub')}
                   className={cn(
@@ -217,7 +217,7 @@ export const ImportModal = ({ open, onOpenChange }: ImportModalProps) => {
                     Projektdaten mit Jobnummer, Prognose und monatlicher Verteilung
                   </p>
                 </button>
-                
+
                 <button
                   onClick={() => setSource('teamx')}
                   className={cn(
@@ -235,6 +235,24 @@ export const ImportModal = ({ open, onOpenChange }: ImportModalProps) => {
                     Projektdaten (IDs werden mit TMX- prefixiert)
                   </p>
                 </button>
+
+                <div
+                  className="p-6 rounded-xl border-2 border-dashed border-border text-left opacity-60 cursor-not-allowed relative"
+                >
+                  <div className="absolute top-3 right-3">
+                    <Lock className="w-3.5 h-3.5 text-muted-foreground" />
+                  </div>
+                  <div className="w-12 h-12 rounded-xl bg-amber-500/20 flex items-center justify-center mb-4">
+                    <Clock className="w-6 h-6 text-amber-500" />
+                  </div>
+                  <h4 className="font-semibold text-foreground mb-1">Umsatzdaten Vorjahre</h4>
+                  <p className="text-xs text-muted-foreground">
+                    Historische Abrechnungsdaten pro Kunde (Datenformat wird noch finalisiert)
+                  </p>
+                  <span className="inline-block mt-2 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/20 text-amber-600">
+                    Demnächst verfügbar
+                  </span>
+                </div>
               </div>
               
               <button 
