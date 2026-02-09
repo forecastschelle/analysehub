@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { AlertTriangle } from "lucide-react";
+import { AccountMatrix } from "@/components/analysis/AccountMatrix";
 
 const ClientInsights = () => {
   const { viewFilter } = useWorkspace();
@@ -22,6 +23,7 @@ const ClientInsights = () => {
       })
     : [];
   const [selectedClient, setSelectedClient] = useState<string | null>(null);
+  const [showAllClients, setShowAllClients] = useState(false);
   const selectedProjects = useMemo(() => {
     if (!selectedClient) return [];
     return projects
@@ -78,7 +80,7 @@ const ClientInsights = () => {
               </tr>
             </thead>
             <tbody>
-              {clients.map((client) => {
+              {(showAllClients ? clients : clients.slice(0, 10)).map((client) => {
                 const ref = client.deltaPct === -1 ? client.totalRevenue : client.totalRevenue / (1 + client.deltaPct);
                 return (
                   <tr
@@ -113,7 +115,20 @@ const ClientInsights = () => {
             </tbody>
           </table>
         </div>
+        {clients.length > 10 && (
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={() => setShowAllClients((prev) => !prev)}
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              {showAllClients ? 'Weniger anzeigen' : 'Alle Kunden anzeigen'}
+            </button>
+          </div>
+        )}
       </div>
+
+      <AccountMatrix projects={projects} onClientSelect={setSelectedClient} />
 
       <Dialog open={!!selectedClient} onOpenChange={() => setSelectedClient(null)}>
         <DialogContent>

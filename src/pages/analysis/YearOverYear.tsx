@@ -37,32 +37,32 @@ const YearOverYear = () => {
   const currentYear = 2026;
   const prevYear = currentYear - 1;
   const data = [
-    { name: "Jan", year2023: comparison.lastYear * 0.08, year2024: comparison.current * 0.08 },
-    { name: "Feb", year2023: comparison.lastYear * 0.07, year2024: comparison.current * 0.07 },
-    { name: "Mar", year2023: comparison.lastYear * 0.09, year2024: comparison.current * 0.09 },
-    { name: "Apr", year2023: comparison.lastYear * 0.08, year2024: comparison.current * 0.08 },
-    { name: "May", year2023: comparison.lastYear * 0.09, year2024: comparison.current * 0.09 },
-    { name: "Jun", year2023: comparison.lastYear * 0.08, year2024: comparison.current * 0.08 },
-    { name: "Jul", year2023: comparison.lastYear * 0.08, year2024: comparison.current * 0.08 },
-    { name: "Aug", year2023: comparison.lastYear * 0.07, year2024: comparison.current * 0.07 },
-    { name: "Sep", year2023: comparison.lastYear * 0.08, year2024: comparison.current * 0.08 },
-    { name: "Oct", year2023: comparison.lastYear * 0.08, year2024: comparison.current * 0.08 },
-    { name: "Nov", year2023: comparison.lastYear * 0.09, year2024: comparison.current * 0.09 },
-    { name: "Dec", year2023: comparison.lastYear * 0.09, year2024: comparison.current * 0.09 },
+    { name: "Jan", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
+    { name: "Feb", year2025: comparison.lastYear * 0.07, year2026: comparison.current * 0.07 },
+    { name: "Mar", year2025: comparison.lastYear * 0.09, year2026: comparison.current * 0.09 },
+    { name: "Apr", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
+    { name: "May", year2025: comparison.lastYear * 0.09, year2026: comparison.current * 0.09 },
+    { name: "Jun", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
+    { name: "Jul", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
+    { name: "Aug", year2025: comparison.lastYear * 0.07, year2026: comparison.current * 0.07 },
+    { name: "Sep", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
+    { name: "Oct", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
+    { name: "Nov", year2025: comparison.lastYear * 0.09, year2026: comparison.current * 0.09 },
+    { name: "Dec", year2025: comparison.lastYear * 0.09, year2026: comparison.current * 0.09 },
   ];
-  const total2023 = hasComparison ? data.reduce((sum, item) => sum + item.year2023, 0) : 0;
-  const total2024 = data.reduce((sum, item) => sum + item.year2024, 0);
-  const deltaValue = hasComparison ? total2024 - total2023 : 0;
-  const deltaPct = total2023 === 0 ? 0 : deltaValue / total2023;
+  const total2025 = hasComparison ? data.reduce((sum, item) => sum + item.year2025, 0) : 0;
+  const total2026 = data.reduce((sum, item) => sum + item.year2026, 0);
+  const deltaValue = hasComparison ? total2026 - total2025 : 0;
+  const deltaPct = total2025 === 0 ? 0 : deltaValue / total2025;
   const bestMonth = data.reduce(
     (best, current) => {
-      const bestDelta = best.year2023 === 0 ? 0 : (best.year2024 - best.year2023) / best.year2023;
-      const currentDelta = current.year2023 === 0 ? 0 : (current.year2024 - current.year2023) / current.year2023;
+      const bestDelta = best.year2025 === 0 ? 0 : (best.year2026 - best.year2025) / best.year2025;
+      const currentDelta = current.year2025 === 0 ? 0 : (current.year2026 - current.year2025) / current.year2025;
       return currentDelta > bestDelta ? current : best;
     },
     data[0],
   );
-  const bestMonthDeltaPct = bestMonth.year2023 === 0 ? 0 : (bestMonth.year2024 - bestMonth.year2023) / bestMonth.year2023;
+  const bestMonthDeltaPct = bestMonth.year2025 === 0 ? 0 : (bestMonth.year2026 - bestMonth.year2025) / bestMonth.year2025;
   const palette = viewFilter === "global"
     ? { bar: "hsl(215 70% 55%)", line: "hsl(215 16% 45%)" }
     : viewFilter === "client-hub"
@@ -170,7 +170,7 @@ const YearOverYear = () => {
                 labelFormatter={tooltipLabelFormatter}
               />
               <Bar
-                dataKey="year2024"
+                dataKey="year2026"
                 fill={palette.bar}
                 radius={[4, 4, 0, 0]}
                 onClick={(data) => setSelectedMonth(data?.payload?.name ?? null)}
@@ -178,7 +178,7 @@ const YearOverYear = () => {
               {hasComparison && (
                 <Line
                   type="monotone"
-                  dataKey="year2023"
+                  dataKey="year2025"
                   stroke={palette.line}
                   strokeWidth={2}
                   strokeDasharray="6 6"
@@ -277,23 +277,23 @@ const YearOverYear = () => {
               <thead>
                 <tr className="text-left text-xs text-muted-foreground border-b border-border">
                   <th className="py-2">Monat</th>
-                  <th className="py-2">Umsatz 2023</th>
-                  <th className="py-2">Umsatz 2024</th>
+                  <th className="py-2">Umsatz 2025</th>
+                  <th className="py-2">Umsatz 2026</th>
                   <th className="py-2">Delta (€)</th>
                   <th className="py-2">Delta (%)</th>
                 </tr>
               </thead>
               <tbody>
                 {data.map((row) => {
-                  const delta = row.year2024 - row.year2023;
-                  const pct = row.year2023 === 0 ? 0 : delta / row.year2023;
+                  const delta = row.year2026 - row.year2025;
+                  const pct = row.year2025 === 0 ? 0 : delta / row.year2025;
                   return (
                     <tr key={row.name} className="border-b border-border/60">
                       <td className="py-2 text-foreground">{row.name}</td>
                     <td className="py-2 text-muted-foreground">
-                      {hasComparison ? formatCurrency(row.year2023) : "—"}
+                      {hasComparison ? formatCurrency(row.year2025) : "—"}
                     </td>
-                      <td className="py-2 text-muted-foreground">{formatCurrency(row.year2024)}</td>
+                      <td className="py-2 text-muted-foreground">{formatCurrency(row.year2026)}</td>
                     <td className={`py-2 ${hasComparison ? (delta >= 0 ? "text-emerald-600" : "text-rose-600") : "text-muted-foreground"}`}>
                       {hasComparison ? `${delta >= 0 ? "+" : "-"} ${formatCurrency(Math.abs(delta))}` : "—"}
                     </td>
@@ -315,7 +315,7 @@ const YearOverYear = () => {
             <CardTitle className="text-sm text-muted-foreground">Umsatz Ist</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-semibold text-foreground">{formatCurrency(total2024)}</p>
+            <p className="text-2xl font-semibold text-foreground">{formatCurrency(total2026)}</p>
           </CardContent>
         </Card>
         <Card className="border-border shadow-sm">
@@ -323,7 +323,7 @@ const YearOverYear = () => {
             <CardTitle className="text-sm text-muted-foreground">Umsatz Vorjahr</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-semibold text-foreground">{formatCurrency(total2023)}</p>
+            <p className="text-2xl font-semibold text-foreground">{formatCurrency(total2025)}</p>
           </CardContent>
         </Card>
         <Card className="border-border shadow-sm">

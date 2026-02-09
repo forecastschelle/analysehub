@@ -3,6 +3,7 @@ import { Activity, CreditCard, ShieldAlert, TrendingUp } from 'lucide-react';
 import { KPICard } from '@/components/shared/KPICard';
 import { RevenueChart } from '@/components/dashboard/RevenueChart';
 import { AnalyticalCharts } from '@/components/dashboard/AnalyticalCharts';
+import { ForecastFlow } from '@/components/analysis/ForecastFlow';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { useData } from '@/contexts/DataContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -170,6 +171,16 @@ const DashboardGlobal = () => {
             </p>
           </div>
           <AnalyticalCharts projects={projects} />
+        </div>
+
+        <div>
+          <div className="mb-4">
+            <h3 className="text-lg font-semibold text-foreground">Pipeline Velocity & Movement</h3>
+            <p className="text-sm text-muted-foreground">
+              Aufteilung des Gesamtvolumens nach Reifegrad und Status-Clustern.
+            </p>
+          </div>
+          <ForecastFlow projects={projects} />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

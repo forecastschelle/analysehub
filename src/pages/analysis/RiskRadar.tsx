@@ -20,6 +20,7 @@ const RiskRadar = () => {
     subtitle?: string;
   } | null>(null);
 
+
   return (
     <div className="space-y-6">
       <Card className="border-border shadow-sm">
@@ -117,6 +118,7 @@ const RiskRadar = () => {
           </CardContent>
         </Card>
       </div>
+
 
       <Dialog open={!!selectedProject} onOpenChange={() => setSelectedProject(null)}>
         <DialogContent className="w-full sm:max-w-xl">
