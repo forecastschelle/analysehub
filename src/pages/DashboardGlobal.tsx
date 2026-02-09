@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Activity, CreditCard, ShieldAlert, TrendingUp } from 'lucide-react';
+import { Activity, CreditCard, ShieldAlert, TrendingUp, Users } from 'lucide-react';
 import { KPICard } from '@/components/shared/KPICard';
 import { RevenueChart } from '@/components/dashboard/RevenueChart';
 import { AnalyticalCharts } from '@/components/dashboard/AnalyticalCharts';
@@ -9,6 +9,10 @@ import { useData } from '@/contexts/DataContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatCurrency } from '@/data/mockData';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Progress } from '@/components/ui/progress';
+import { Badge } from '@/components/ui/badge';
+import { calculateCustomerFulfillment } from '@/utils/analyticsEngine';
+import { cn } from '@/lib/utils';
 
 const DashboardGlobal = () => {
   const { viewFilter, viewLabel } = useWorkspace();
@@ -103,6 +107,8 @@ const DashboardGlobal = () => {
       .slice(0, 4);
   }, [projects]);
 
+  const customerFulfillment = useMemo(() => calculateCustomerFulfillment(projects), [projects]);
+
   const ownerProjects = useMemo(() => {
     if (!selectedOwner) return [];
     return projects
@@ -158,6 +164,65 @@ const DashboardGlobal = () => {
                 icon={<ShieldAlert className="w-5 h-5" />}
               />
             </div>
+          </div>
+        </div>
+
+        {/* Kundenerfüllungsgrad */}
+        <div className="rounded-xl border border-border bg-card p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
+                <Users className="w-5 h-5 text-primary" />
+                Kundenerfüllungsgrad
+              </h3>
+              <p className="text-sm text-muted-foreground">Fakturiert vs. Angebot pro Kunde</p>
+            </div>
+          </div>
+          <div className="space-y-3">
+            {customerFulfillment.slice(0, 8).map((cf) => {
+              const isLow = cf.fulfillmentPct < 30;
+              const isMid = cf.fulfillmentPct >= 30 && cf.fulfillmentPct < 70;
+              return (
+                <div key={cf.customerName} className="flex items-center gap-4">
+                  <div className="w-36 min-w-[9rem] truncate">
+                    <span className="text-sm font-medium text-foreground">{cf.customerName}</span>
+                    <span className="text-xs text-muted-foreground ml-1">({cf.projectCount})</span>
+                  </div>
+                  <div className="flex-1">
+                    <Progress
+                      value={cf.fulfillmentPct}
+                      className={cn(
+                        'h-2.5',
+                        isLow && '[&>div]:bg-rose-500',
+                        isMid && '[&>div]:bg-amber-500',
+                        !isLow && !isMid && '[&>div]:bg-emerald-500'
+                      )}
+                    />
+                  </div>
+                  <div className="w-14 text-right">
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        'text-xs font-mono',
+                        isLow && 'border-rose-500/50 text-rose-500',
+                        isMid && 'border-amber-500/50 text-amber-500',
+                        !isLow && !isMid && 'border-emerald-500/50 text-emerald-500'
+                      )}
+                    >
+                      {Math.round(cf.fulfillmentPct)}%
+                    </Badge>
+                  </div>
+                  <div className="w-40 text-right">
+                    <span className="text-xs text-muted-foreground">
+                      {formatCurrency(cf.totalFakturiert)} / {formatCurrency(cf.totalAngebot)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+            {customerFulfillment.length === 0 && (
+              <p className="text-sm text-muted-foreground">Keine Kundendaten vorhanden.</p>
+            )}
           </div>
         </div>
 

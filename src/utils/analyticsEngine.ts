@@ -590,3 +590,118 @@ export const calculateRevenueBridge = (projects: Project[]) => {
     steps,
   };
 };
+
+// ============================================================================
+// KUNDENERFÜLLUNGSGRAD
+// ============================================================================
+
+export type CustomerFulfillment = {
+  customerName: string;
+  totalAngebot: number;
+  totalFakturiert: number;
+  totalPrognose: number;
+  openAmount: number;
+  fulfillmentPct: number;
+  projectCount: number;
+};
+
+export const calculateCustomerFulfillment = (projects: Project[]): CustomerFulfillment[] => {
+  const grouped = new Map<string, { angebot: number; fakturiert: number; prognose: number; count: number }>();
+
+  projects.forEach((p) => {
+    const client = getClientName(p.jobname);
+    const existing = grouped.get(client) ?? { angebot: 0, fakturiert: 0, prognose: 0, count: 0 };
+    existing.angebot += p.angebot;
+    existing.fakturiert += p.ausgangsrechnungen;
+    existing.prognose += p.prognose;
+    existing.count += 1;
+    grouped.set(client, existing);
+  });
+
+  return Array.from(grouped.entries())
+    .map(([customerName, data]) => ({
+      customerName,
+      totalAngebot: data.angebot,
+      totalFakturiert: data.fakturiert,
+      totalPrognose: data.prognose,
+      openAmount: Math.max(0, data.angebot - data.fakturiert),
+      fulfillmentPct: data.angebot > 0 ? Math.min(100, (data.fakturiert / data.angebot) * 100) : 0,
+      projectCount: data.count,
+    }))
+    .sort((a, b) => b.totalAngebot - a.totalAngebot);
+};
+
+// ============================================================================
+// OFFENE ANGEBOTE - RISK ALERTS
+// ============================================================================
+
+export type OpenOfferAlert = {
+  customerName: string;
+  openAmount: number;
+  totalAngebot: number;
+  fulfillmentPct: number;
+  level: 'warning' | 'critical';
+  message: string;
+};
+
+export const getOpenOfferAlerts = (projects: Project[]): OpenOfferAlert[] => {
+  const now = new Date();
+  const currentMonth = now.getMonth(); // 0-11
+  const yearProgress = (currentMonth + 1) / 12; // wie weit im Jahr wir sind (0.08 - 1.0)
+
+  const fulfillments = calculateCustomerFulfillment(projects);
+  const alerts: OpenOfferAlert[] = [];
+
+  fulfillments.forEach((cf) => {
+    if (cf.totalAngebot < 10000) return; // Kleine Angebote ignorieren
+
+    const openPct = 100 - cf.fulfillmentPct;
+    const formatter = new Intl.NumberFormat('de-DE', {
+      style: 'currency', currency: 'EUR', maximumFractionDigits: 0,
+    });
+
+    // Critical: Wir sind in Q4 (>75% des Jahres) und noch >50% offen
+    if (yearProgress > 0.75 && openPct > 50) {
+      alerts.push({
+        customerName: cf.customerName,
+        openAmount: cf.openAmount,
+        totalAngebot: cf.totalAngebot,
+        fulfillmentPct: cf.fulfillmentPct,
+        level: 'critical',
+        message: `Noch ${formatter.format(cf.openAmount)} offen (${Math.round(openPct)}%) – Q4 und kaum fakturiert`,
+      });
+      return;
+    }
+
+    // Warning: Wir sind nach H1 (>50% des Jahres) und noch >60% offen
+    if (yearProgress > 0.5 && openPct > 60) {
+      alerts.push({
+        customerName: cf.customerName,
+        openAmount: cf.openAmount,
+        totalAngebot: cf.totalAngebot,
+        fulfillmentPct: cf.fulfillmentPct,
+        level: 'warning',
+        message: `Noch ${formatter.format(cf.openAmount)} offen (${Math.round(openPct)}%) – Angebotspotenzial prüfen`,
+      });
+      return;
+    }
+
+    // Warning: Hoher offener Betrag absolut (>100k offen)
+    if (cf.openAmount > 100000 && openPct > 40) {
+      alerts.push({
+        customerName: cf.customerName,
+        openAmount: cf.openAmount,
+        totalAngebot: cf.totalAngebot,
+        fulfillmentPct: cf.fulfillmentPct,
+        level: 'warning',
+        message: `${formatter.format(cf.openAmount)} noch offen – hohes offenes Volumen`,
+      });
+    }
+  });
+
+  return alerts.sort((a, b) => {
+    if (a.level === 'critical' && b.level !== 'critical') return -1;
+    if (a.level !== 'critical' && b.level === 'critical') return 1;
+    return b.openAmount - a.openAmount;
+  });
+};
