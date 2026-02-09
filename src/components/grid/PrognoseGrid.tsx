@@ -1,0 +1,514 @@
+import { useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
+import { Search, Filter, FileText, ChevronDown, X, Globe, Building2, Layers, MessageSquare } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuCheckboxItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
+import { type Project } from '@/data/mockData';
+import { formatCurrencyEUR, formatDateDE } from '@/utils/formatters';
+import { StatusBadge } from '@/components/shared/StatusBadge';
+import { AvatarGroup } from '@/components/shared/AvatarGroup';
+import { ProjectDetailsDrawer } from './ProjectDetailsDrawer';
+import { useWorkspace, ViewFilter } from '@/contexts/WorkspaceContext';
+import { cn } from '@/lib/utils';
+import { useData } from '@/contexts/DataContext';
+import { exportProjectsToPDF } from '@/utils/pdfExport';
+import { ProjectCommentsSheet } from '@/components/projects/ProjectCommentsSheet';
+
+const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const MONTH_KEYS: Array<keyof Project['monthly']> = ['jan', 'feb', 'mar', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dez'];
+
+const viewOptions: { id: ViewFilter; label: string; icon: typeof Globe }[] = [
+  { id: 'global', label: 'Alle', icon: Globe },
+  { id: 'client-hub', label: 'Client Hub', icon: Building2 },
+  { id: 'teamx', label: 'Team x', icon: Layers },
+];
+
+export const PrognoseGrid = () => {
+  const { viewFilter, setViewFilter } = useWorkspace();
+  const { globalSearchQuery, setGlobalSearchQuery, getFilteredProjects, clearGlobalSearch, isProjectRisky, comments } = useData();
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [pmFilter, setPmFilter] = useState<string[]>([]);
+  const [controllerFilter, setControllerFilter] = useState<string[]>([]);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+
+  // Filter projects by view filter first
+  const departmentFilteredProjects = useMemo(() => {
+    return getFilteredProjects(viewFilter);
+  }, [getFilteredProjects, viewFilter]);
+
+  const uniquePMs = useMemo(() => [...new Set(departmentFilteredProjects.map((p) => p.projektManager))], [departmentFilteredProjects]);
+  const uniqueControllers = useMemo(() => [...new Set(departmentFilteredProjects.map((p) => p.controller))], [departmentFilteredProjects]);
+
+  const derivedMonthlyMap = useMemo(() => {
+    const map = new Map<string, number[]>();
+    departmentFilteredProjects.forEach((project) => {
+      const baseValues = MONTH_KEYS.map((key) => project.monthly[key] ?? 0);
+      const total = baseValues.reduce((sum, value) => sum + value, 0);
+      if (total > 0) {
+        map.set(project.id, baseValues);
+        return;
+      }
+      const start = new Date(project.starttermin);
+      const end = new Date(project.endtermin);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+        map.set(project.id, baseValues);
+        return;
+      }
+      const startIndex = start.getMonth();
+      const endIndex = end.getMonth();
+      if (endIndex < startIndex) {
+        map.set(project.id, baseValues);
+        return;
+      }
+      const activeMonths = Math.max(1, endIndex - startIndex + 1);
+      const perMonth = project.prognose / activeMonths;
+      const derived = MONTH_KEYS.map((_, idx) => (idx >= startIndex && idx <= endIndex ? perMonth : 0));
+      map.set(project.id, derived);
+    });
+    return map;
+  }, [departmentFilteredProjects]);
+
+  const maxMonthlyValue = useMemo(() => {
+    const values = Array.from(derivedMonthlyMap.values()).flat();
+    return Math.max(1, ...values);
+  }, [derivedMonthlyMap]);
+
+  const filteredProjects = useMemo(() => {
+    return departmentFilteredProjects.filter((project) => {
+      const matchesSearch =
+        globalSearchQuery.trim() === '' ||
+        project.jobname.toLowerCase().includes(globalSearchQuery.toLowerCase()) ||
+        project.jobnummer.toLowerCase().includes(globalSearchQuery.toLowerCase()) ||
+        project.projektManager.toLowerCase().includes(globalSearchQuery.toLowerCase()) ||
+        project.controller.toLowerCase().includes(globalSearchQuery.toLowerCase());
+
+      const matchesStatus =
+        statusFilter.length === 0 || statusFilter.includes(project.status);
+
+      const matchesPM =
+        pmFilter.length === 0 || pmFilter.includes(project.projektManager);
+
+      const matchesController =
+        controllerFilter.length === 0 || controllerFilter.includes(project.controller);
+
+      return matchesSearch && matchesStatus && matchesPM && matchesController;
+    });
+  }, [departmentFilteredProjects, globalSearchQuery, statusFilter, pmFilter, controllerFilter]);
+
+  const hasActiveFilters =
+    globalSearchQuery.trim() !== '' || statusFilter.length > 0 || pmFilter.length > 0 || controllerFilter.length > 0;
+
+  const clearFilters = () => {
+    clearGlobalSearch();
+    setStatusFilter([]);
+    setPmFilter([]);
+    setControllerFilter([]);
+  };
+
+  const handleRowClick = (project: Project) => {
+    setSelectedProject(project);
+    setDrawerOpen(true);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 flex-1">
+          {/* View Switcher */}
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-muted/50 border border-border">
+            {viewOptions.map((option) => {
+              const Icon = option.icon;
+              const isActive = viewFilter === option.id;
+              return (
+                <button
+                  key={option.id}
+                  onClick={() => setViewFilter(option.id)}
+                  className={cn(
+                    'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all',
+                    isActive
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  <Icon className={cn(
+                    'w-3.5 h-3.5',
+                    isActive && option.id === 'global' && 'text-success',
+                    isActive && option.id === 'client-hub' && 'text-primary',
+                    isActive && option.id === 'teamx' && 'text-purple-500'
+                  )} />
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search */}
+          <div className="relative w-72">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              placeholder="Suchen (global)..."
+              value={globalSearchQuery}
+              onChange={(e) => setGlobalSearchQuery(e.target.value)}
+              className="pl-9 bg-muted/50"
+            />
+          </div>
+
+          {/* Status Filter */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-2">
+                <Filter className="w-4 h-4" />
+                Status
+                {statusFilter.length > 0 && (
+                  <span className="ml-1 px-1.5 py-0.5 rounded bg-primary/20 text-primary text-xs">
+                    {statusFilter.length}
+                  </span>
+                )}
+                <ChevronDown className="w-3 h-3 opacity-50" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuLabel>Status filtern</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {['Sicher', 'Wahrscheinlich', 'Fraglich'].map((status) => (
+                <DropdownMenuCheckboxItem
+                  key={status}
+                  checked={statusFilter.includes(status)}
+                  onCheckedChange={(checked) => {
+                    setStatusFilter(
+                      checked
+                        ? [...statusFilter, status]
+                        : statusFilter.filter((s) => s !== status)
+                    );
+                  }}
+                >
+                  {status}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* PM Filter */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-2">
+                Projekt Manager
+                {pmFilter.length > 0 && (
+                  <span className="ml-1 px-1.5 py-0.5 rounded bg-primary/20 text-primary text-xs">
+                    {pmFilter.length}
+                  </span>
+                )}
+                <ChevronDown className="w-3 h-3 opacity-50" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuLabel>PM filtern</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {uniquePMs.map((pm) => (
+                <DropdownMenuCheckboxItem
+                  key={pm}
+                  checked={pmFilter.includes(pm)}
+                  onCheckedChange={(checked) => {
+                    setPmFilter(
+                      checked ? [...pmFilter, pm] : pmFilter.filter((p) => p !== pm)
+                    );
+                  }}
+                >
+                  {pm}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* Controller Filter */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-2">
+                Controller
+                {controllerFilter.length > 0 && (
+                  <span className="ml-1 px-1.5 py-0.5 rounded bg-primary/20 text-primary text-xs">
+                    {controllerFilter.length}
+                  </span>
+                )}
+                <ChevronDown className="w-3 h-3 opacity-50" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuLabel>Controller filtern</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {uniqueControllers.map((controller) => (
+                <DropdownMenuCheckboxItem
+                  key={controller}
+                  checked={controllerFilter.includes(controller)}
+                  onCheckedChange={(checked) => {
+                    setControllerFilter(
+                      checked
+                        ? [...controllerFilter, controller]
+                        : controllerFilter.filter((c) => c !== controller)
+                    );
+                  }}
+                >
+                  {controller}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* Clear Filters */}
+          {hasActiveFilters && (
+            <Button variant="ghost" size="sm" onClick={clearFilters} className="gap-1 text-muted-foreground">
+              <X className="w-3 h-3" />
+              Filter zurücksetzen
+            </Button>
+          )}
+        </div>
+
+        {/* Export */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-2"
+            onClick={() => exportProjectsToPDF(filteredProjects)}
+          >
+          <FileText className="w-4 h-4" />
+          Export PDF
+        </Button>
+      </div>
+
+      {/* Data Grid */}
+      <div className="rounded-xl border border-border bg-card overflow-hidden">
+        <ScrollArea className="w-full">
+          <div className="min-w-[1700px]">
+            {/* Header */}
+            <div className="sticky top-0 z-20 bg-muted/50 border-b border-border">
+              <div className="grid grid-cols-[280px_90px_100px_120px_90px_180px_140px_140px_repeat(12,70px)] text-xs font-medium text-muted-foreground">
+                <div className="sticky left-0 z-30 bg-muted/50 px-4 py-3 border-r border-border">
+                  Projekt
+                </div>
+                <div className="px-3 py-3">Abteilung</div>
+                <div className="px-3 py-3">Team</div>
+                <div className="px-3 py-3">Status</div>
+                <div className="px-3 py-3">Notizen</div>
+                <div className="px-3 py-3">Zeitraum</div>
+                <div className="px-3 py-3 text-right">Prognose</div>
+                <div className="px-3 py-3 text-right border-r border-border">Angebot</div>
+                {MONTHS.map((month) => (
+                  <div key={month} className="px-2 py-3 text-center">
+                    {month}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Body */}
+            <div className="divide-y divide-border">
+              {filteredProjects.map((project, index) => {
+                const monthValues = derivedMonthlyMap.get(project.id) ?? MONTH_KEYS.map((key) => project.monthly[key] ?? 0);
+                const commentCount = comments[project.id]?.length ?? 0;
+
+                return (
+                  <motion.div
+                    key={project.id}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: index * 0.03 }}
+                    onClick={() => handleRowClick(project)}
+                    className="grid grid-cols-[280px_90px_100px_120px_90px_180px_140px_140px_repeat(12,70px)] table-row-interactive"
+                  >
+                    {/* Project Info - Sticky */}
+                    <div className="sticky left-0 z-10 bg-card px-4 py-3 border-r border-border">
+                      <div className="flex flex-col">
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {project.jobnummer}
+                        </span>
+                        <span className="text-sm font-medium text-foreground truncate">
+                          {project.jobname}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Department Badge */}
+                    <div className="px-3 py-3 flex items-center">
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          'text-xs font-medium',
+                          project.department === 'client-hub'
+                            ? 'border-primary/50 bg-primary/10 text-primary'
+                            : 'border-purple-500/50 bg-purple-500/10 text-purple-400'
+                        )}
+                      >
+                        {project.department === 'client-hub' ? 'Hub' : 'TMX'}
+                      </Badge>
+                    </div>
+
+                    {/* Team */}
+                    <div className="px-3 py-3 flex items-center">
+                      <AvatarGroup
+                        people={[
+                          { name: project.projektManager, initials: project.projektManager.split(' ').map(n => n[0]).join('') },
+                          { name: project.controller, initials: project.controller.split(' ').map(n => n[0]).join('') },
+                        ]}
+                      />
+                    </div>
+
+                    {/* Status */}
+                    <div className="px-3 py-3 flex items-center">
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={project.status} size="sm" />
+                        {isProjectRisky(project.jobnummer) && (
+                          <Badge variant="destructive" className="text-[10px] px-1.5 py-0.5">
+                            Risk
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Notes */}
+                    <div className="px-3 py-3 flex items-center">
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedProject(project);
+                          setCommentsOpen(true);
+                        }}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs border",
+                          commentCount > 0
+                            ? "border-primary/30 bg-primary/10 text-primary"
+                            : "border-border text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        {commentCount > 0 ? commentCount : '–'}
+                      </button>
+                    </div>
+
+                    {/* Timeline */}
+                    <div className="px-3 py-3 flex items-center">
+                      <span className="text-xs text-muted-foreground whitespace-nowrap">
+                        {formatDateDE(project.starttermin)} - {formatDateDE(project.endtermin)}
+                      </span>
+                    </div>
+
+                    {/* Prognose */}
+                    <div className="px-3 py-3 flex flex-col items-end justify-center">
+                      <span className="font-mono text-sm font-semibold text-foreground whitespace-nowrap">
+                        {formatCurrencyEUR(project.prognose)}
+                      </span>
+                    </div>
+
+                    {/* Angebot */}
+                    <div className="px-3 py-3 flex flex-col items-end justify-center border-r border-border">
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {formatCurrencyEUR(project.angebot)}
+                      </span>
+                    </div>
+
+                    {/* Monthly Values */}
+                    {monthValues.map((value, idx) => (
+                      <div
+                        key={idx}
+                        className="px-1 py-3 flex items-center justify-center relative"
+                      >
+                        {value > 0 && (
+                          <>
+                            <div
+                              className={cn(
+                                "absolute inset-x-1 bottom-1 rounded-sm",
+                                project.department === 'client-hub' ? 'bg-primary/20' : 'bg-purple-500/20'
+                              )}
+                              style={{
+                                height: `${Math.max(4, (value / maxMonthlyValue) * 100)}%`,
+                                maxHeight: 'calc(100% - 8px)',
+                              }}
+                            />
+                            <span className="relative font-mono text-xs text-foreground">
+                              {(value / 1000).toFixed(0)}k
+                            </span>
+                          </>
+                        )}
+                        {value === 0 && (
+                          <span className="text-xs text-muted-foreground/50">–</span>
+                        )}
+                      </div>
+                    ))}
+                  </motion.div>
+                );
+              })}
+            </div>
+
+            {/* Footer Totals */}
+            <div className="sticky bottom-0 bg-muted/50 border-t border-border">
+              <div className="grid grid-cols-[280px_90px_100px_120px_90px_180px_140px_140px_repeat(12,70px)] text-xs font-medium">
+                <div className="sticky left-0 z-30 bg-muted/50 px-4 py-3 border-r border-border">
+                  <span className="text-muted-foreground">
+                    {filteredProjects.length} Projekte
+                  </span>
+                </div>
+                <div className="px-3 py-3" />
+                <div className="px-3 py-3" />
+                <div className="px-3 py-3" />
+                <div className="px-3 py-3" />
+                <div className="px-3 py-3" />
+                <div className="px-3 py-3 text-right">
+                  <span className="font-mono font-semibold text-foreground">
+                    {formatCurrencyEUR(filteredProjects.reduce((sum, p) => sum + p.prognose, 0))}
+                  </span>
+                </div>
+                <div className="px-3 py-3 text-right border-r border-border">
+                  <span className="font-mono text-muted-foreground">
+                    {formatCurrencyEUR(filteredProjects.reduce((sum, p) => sum + p.angebot, 0))}
+                  </span>
+                </div>
+                {MONTHS.map((_, idx) => {
+                  const total = filteredProjects.reduce((sum, p) => {
+                    const values = derivedMonthlyMap.get(p.id);
+                    return sum + (values?.[idx] ?? 0);
+                  }, 0);
+                  return (
+                    <div key={idx} className="px-1 py-3 text-center">
+                      {total > 0 && (
+                        <span className="font-mono text-foreground">
+                          {(total / 1000).toFixed(0)}k
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+          <ScrollBar orientation="horizontal" />
+        </ScrollArea>
+      </div>
+
+      {/* Details Drawer */}
+      <ProjectDetailsDrawer
+        project={selectedProject}
+        open={drawerOpen}
+        onOpenChange={setDrawerOpen}
+      />
+
+      <ProjectCommentsSheet
+        open={commentsOpen}
+        onOpenChange={setCommentsOpen}
+        project={selectedProject}
+      />
+    </div>
+  );
+};

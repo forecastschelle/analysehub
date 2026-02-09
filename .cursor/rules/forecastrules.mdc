@@ -1,0 +1,46 @@
+---
+description: 
+globs: 
+alwaysApply: true
+---
+# PROJECT CONTEXT
+We are building a "Local-First" Client Manager Prototype entirely in the Frontend (React + Vite).
+- **NO Backend:** Do not suggest Python/FastAPI. Use `localStorage` for persistence.
+- **Tech Stack:** React, Tailwind, shadcn/ui, TanStack Query, Lucide Icons.
+- **Data Engine:** Use `xlsx` library for frontend-side Excel parsing.
+
+# ARCHITECTURE & DATA MODEL
+1. **Unified Data Store:**
+   - All data is stored in one big JSON object in `localStorage` key: `client_manager_db`.
+   - Structure:
+     ```json
+     {
+       "projects": [
+         {
+           "id": "14-04-0012",
+           "name": "Retainer 2014",
+           "source": "HUB",  // or "TEAMX"
+           "forecast": 36000,
+           "probability": "Sicher",
+           "manager": "Simon S.",
+           "months": { "Jan": 1000, "Feb": 2000... }
+         }
+       ],
+       "settings": { "last_import": "2026-01-20" }
+     }
+     ```
+
+2. **Dashboard Logic (CRITICAL UPDATE):**
+   - **Hierarchy:** Global Overview -> Department Drill-down.
+   - **Home View:** Shows AGGREGATED KPIs (Hub + TeamX combined).
+   - **Switching:** User can click "Client Hub" or "Team X" to filter the view, but the default is ALL.
+
+3. **Mock Data Requirements:**
+   - We need specific Mock Data for "Team X".
+   - Team X projects should have IDs starting with `TMX-`.
+   - Team X managers: "Sarah K.", "Mike L.".
+
+# CODING RULES
+- Keep components modular.
+- When creating the Data Context, check if `localStorage` is empty. If yes, seed it with the Mock Data (Hub + TeamX).
+- Use `Intl.NumberFormat` for German currency ('de-DE').
