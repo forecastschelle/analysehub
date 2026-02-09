@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Search, Filter, FileText, ChevronDown, X, Globe, Building2, Layers, MessageSquare } from 'lucide-react';
+import {
+  Search, Filter, FileText, ChevronDown, ChevronRight, X,
+  Globe, Building2, Layers, MessageSquare, StickyNote,
+} from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -23,9 +26,13 @@ import { cn } from '@/lib/utils';
 import { useData } from '@/contexts/DataContext';
 import { exportProjectsToPDF } from '@/utils/pdfExport';
 import { ProjectCommentsSheet } from '@/components/projects/ProjectCommentsSheet';
+import { CustomerNotesSheet } from '@/components/projects/CustomerNotesSheet';
+import { getClientName } from '@/utils/analyticsEngine';
 
 const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
 const MONTH_KEYS: Array<keyof Project['monthly']> = ['jan', 'feb', 'mar', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dez'];
+
+const GRID_COLS = 'grid-cols-[280px_90px_100px_120px_90px_180px_140px_140px_repeat(12,70px)]';
 
 const viewOptions: { id: ViewFilter; label: string; icon: typeof Globe }[] = [
   { id: 'global', label: 'Alle', icon: Globe },
@@ -33,15 +40,29 @@ const viewOptions: { id: ViewFilter; label: string; icon: typeof Globe }[] = [
   { id: 'teamx', label: 'Team x', icon: Layers },
 ];
 
+interface CustomerGroup {
+  name: string;
+  projects: Project[];
+  totalPrognose: number;
+  totalAngebot: number;
+  statusCounts: { sicher: number; wahrscheinlich: number; fraglich: number };
+}
+
 export const PrognoseGrid = () => {
   const { viewFilter, setViewFilter } = useWorkspace();
-  const { globalSearchQuery, setGlobalSearchQuery, getFilteredProjects, clearGlobalSearch, isProjectRisky, comments } = useData();
+  const {
+    globalSearchQuery, setGlobalSearchQuery, getFilteredProjects,
+    clearGlobalSearch, isProjectRisky, comments, customerNotes,
+  } = useData();
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [pmFilter, setPmFilter] = useState<string[]>([]);
   const [controllerFilter, setControllerFilter] = useState<string[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [collapsedCustomers, setCollapsedCustomers] = useState<Set<string>>(new Set());
+  const [customerNotesOpen, setCustomerNotesOpen] = useState(false);
+  const [selectedCustomer, setSelectedCustomer] = useState<string | null>(null);
 
   // Filter projects by view filter first
   const departmentFilteredProjects = useMemo(() => {
@@ -107,6 +128,31 @@ export const PrognoseGrid = () => {
     });
   }, [departmentFilteredProjects, globalSearchQuery, statusFilter, pmFilter, controllerFilter]);
 
+  // Group projects by customer
+  const customerGroups = useMemo((): CustomerGroup[] => {
+    const groupMap = new Map<string, Project[]>();
+    filteredProjects.forEach((project) => {
+      const clientName = getClientName(project.jobname);
+      const existing = groupMap.get(clientName) ?? [];
+      existing.push(project);
+      groupMap.set(clientName, existing);
+    });
+
+    return Array.from(groupMap.entries())
+      .map(([name, projects]) => ({
+        name,
+        projects,
+        totalPrognose: projects.reduce((sum, p) => sum + p.prognose, 0),
+        totalAngebot: projects.reduce((sum, p) => sum + p.angebot, 0),
+        statusCounts: {
+          sicher: projects.filter((p) => p.status === 'Sicher').length,
+          wahrscheinlich: projects.filter((p) => p.status === 'Wahrscheinlich').length,
+          fraglich: projects.filter((p) => p.status === 'Fraglich').length,
+        },
+      }))
+      .sort((a, b) => b.totalPrognose - a.totalPrognose);
+  }, [filteredProjects]);
+
   const hasActiveFilters =
     globalSearchQuery.trim() !== '' || statusFilter.length > 0 || pmFilter.length > 0 || controllerFilter.length > 0;
 
@@ -120,6 +166,23 @@ export const PrognoseGrid = () => {
   const handleRowClick = (project: Project) => {
     setSelectedProject(project);
     setDrawerOpen(true);
+  };
+
+  const toggleCustomer = (customerName: string) => {
+    setCollapsedCustomers((prev) => {
+      const next = new Set(prev);
+      if (next.has(customerName)) {
+        next.delete(customerName);
+      } else {
+        next.add(customerName);
+      }
+      return next;
+    });
+  };
+
+  const openCustomerNotes = (customerName: string) => {
+    setSelectedCustomer(customerName);
+    setCustomerNotesOpen(true);
   };
 
   return (
@@ -294,7 +357,7 @@ export const PrognoseGrid = () => {
           <div className="min-w-[1700px]">
             {/* Header */}
             <div className="sticky top-0 z-20 bg-muted/50 border-b border-border">
-              <div className="grid grid-cols-[280px_90px_100px_120px_90px_180px_140px_140px_repeat(12,70px)] text-xs font-medium text-muted-foreground">
+              <div className={cn('grid text-xs font-medium text-muted-foreground', GRID_COLS)}>
                 <div className="sticky left-0 z-30 bg-muted/50 px-4 py-3 border-r border-border">
                   Projekt
                 </div>
@@ -313,151 +376,229 @@ export const PrognoseGrid = () => {
               </div>
             </div>
 
-            {/* Body */}
-            <div className="divide-y divide-border">
-              {filteredProjects.map((project, index) => {
-                const monthValues = derivedMonthlyMap.get(project.id) ?? MONTH_KEYS.map((key) => project.monthly[key] ?? 0);
-                const commentCount = comments[project.id]?.length ?? 0;
+            {/* Body - Grouped by Customer */}
+            <div>
+              {customerGroups.map((group) => {
+                const isCollapsed = collapsedCustomers.has(group.name);
+                const noteCount = customerNotes[group.name]?.length ?? 0;
 
                 return (
-                  <motion.div
-                    key={project.id}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: index * 0.03 }}
-                    onClick={() => handleRowClick(project)}
-                    className="grid grid-cols-[280px_90px_100px_120px_90px_180px_140px_140px_repeat(12,70px)] table-row-interactive"
-                  >
-                    {/* Project Info - Sticky */}
-                    <div className="sticky left-0 z-10 bg-card px-4 py-3 border-r border-border">
-                      <div className="flex flex-col">
-                        <span className="font-mono text-xs text-muted-foreground">
-                          {project.jobnummer}
-                        </span>
-                        <span className="text-sm font-medium text-foreground truncate">
-                          {project.jobname}
-                        </span>
-                      </div>
-                    </div>
+                  <div key={group.name}>
+                    {/* Customer Group Header */}
+                    <div
+                      className="sticky left-0 z-10 flex items-center gap-3 px-4 py-2.5 bg-muted/70 border-y border-border cursor-pointer hover:bg-muted/90 transition-colors"
+                      onClick={() => toggleCustomer(group.name)}
+                    >
+                      {isCollapsed ? (
+                        <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+                      )}
 
-                    {/* Department Badge */}
-                    <div className="px-3 py-3 flex items-center">
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          'text-xs font-medium',
-                          project.department === 'client-hub'
-                            ? 'border-primary/50 bg-primary/10 text-primary'
-                            : 'border-purple-500/50 bg-purple-500/10 text-purple-400'
-                        )}
-                      >
-                        {project.department === 'client-hub' ? 'Hub' : 'TMX'}
+                      <span className="text-sm font-semibold text-foreground">
+                        {group.name}
+                      </span>
+
+                      <Badge variant="secondary" className="text-xs">
+                        {group.projects.length} {group.projects.length === 1 ? 'Projekt' : 'Projekte'}
                       </Badge>
-                    </div>
 
-                    {/* Team */}
-                    <div className="px-3 py-3 flex items-center">
-                      <AvatarGroup
-                        people={[
-                          { name: project.projektManager, initials: project.projektManager.split(' ').map(n => n[0]).join('') },
-                          { name: project.controller, initials: project.controller.split(' ').map(n => n[0]).join('') },
-                        ]}
-                      />
-                    </div>
+                      {group.statusCounts.sicher > 0 && (
+                        <Badge variant="outline" className="text-xs border-emerald-500/50 bg-emerald-500/10 text-emerald-500">
+                          {group.statusCounts.sicher} Sicher
+                        </Badge>
+                      )}
+                      {group.statusCounts.wahrscheinlich > 0 && (
+                        <Badge variant="outline" className="text-xs border-amber-500/50 bg-amber-500/10 text-amber-500">
+                          {group.statusCounts.wahrscheinlich} Wahrsch.
+                        </Badge>
+                      )}
+                      {group.statusCounts.fraglich > 0 && (
+                        <Badge variant="outline" className="text-xs border-red-500/50 bg-red-500/10 text-red-500">
+                          {group.statusCounts.fraglich} Fraglich
+                        </Badge>
+                      )}
 
-                    {/* Status */}
-                    <div className="px-3 py-3 flex items-center">
-                      <div className="flex items-center gap-2">
-                        <StatusBadge status={project.status} size="sm" />
-                        {isProjectRisky(project.jobnummer) && (
-                          <Badge variant="destructive" className="text-[10px] px-1.5 py-0.5">
-                            Risk
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
+                      <div className="flex-1" />
 
-                    {/* Notes */}
-                    <div className="px-3 py-3 flex items-center">
+                      {/* Customer Notes Button */}
                       <button
                         type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setSelectedProject(project);
-                          setCommentsOpen(true);
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCustomerNotes(group.name);
                         }}
                         className={cn(
-                          "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs border",
-                          commentCount > 0
-                            ? "border-primary/30 bg-primary/10 text-primary"
-                            : "border-border text-muted-foreground hover:text-foreground"
+                          "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs border transition-colors",
+                          noteCount > 0
+                            ? "border-amber-500/30 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20"
+                            : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
                         )}
                       >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        {commentCount > 0 ? commentCount : '–'}
+                        <StickyNote className="w-3.5 h-3.5" />
+                        {noteCount > 0 ? `${noteCount} Notiz${noteCount > 1 ? 'en' : ''}` : 'Notiz'}
                       </button>
-                    </div>
 
-                    {/* Timeline */}
-                    <div className="px-3 py-3 flex items-center">
-                      <span className="text-xs text-muted-foreground whitespace-nowrap">
-                        {formatDateDE(project.starttermin)} - {formatDateDE(project.endtermin)}
-                      </span>
-                    </div>
-
-                    {/* Prognose */}
-                    <div className="px-3 py-3 flex flex-col items-end justify-center">
                       <span className="font-mono text-sm font-semibold text-foreground whitespace-nowrap">
-                        {formatCurrencyEUR(project.prognose)}
+                        {formatCurrencyEUR(group.totalPrognose)}
+                      </span>
+
+                      <span className="font-mono text-xs text-muted-foreground whitespace-nowrap">
+                        Angebot: {formatCurrencyEUR(group.totalAngebot)}
                       </span>
                     </div>
 
-                    {/* Angebot */}
-                    <div className="px-3 py-3 flex flex-col items-end justify-center border-r border-border">
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {formatCurrencyEUR(project.angebot)}
-                      </span>
-                    </div>
+                    {/* Project Rows */}
+                    {!isCollapsed && (
+                      <div className="divide-y divide-border">
+                        {group.projects.map((project, index) => {
+                          const monthValues = derivedMonthlyMap.get(project.id) ?? MONTH_KEYS.map((key) => project.monthly[key] ?? 0);
+                          const commentCount = comments[project.id]?.length ?? 0;
 
-                    {/* Monthly Values */}
-                    {monthValues.map((value, idx) => (
-                      <div
-                        key={idx}
-                        className="px-1 py-3 flex items-center justify-center relative"
-                      >
-                        {value > 0 && (
-                          <>
-                            <div
-                              className={cn(
-                                "absolute inset-x-1 bottom-1 rounded-sm",
-                                project.department === 'client-hub' ? 'bg-primary/20' : 'bg-purple-500/20'
-                              )}
-                              style={{
-                                height: `${Math.max(4, (value / maxMonthlyValue) * 100)}%`,
-                                maxHeight: 'calc(100% - 8px)',
-                              }}
-                            />
-                            <span className="relative font-mono text-xs text-foreground">
-                              {(value / 1000).toFixed(0)}k
-                            </span>
-                          </>
-                        )}
-                        {value === 0 && (
-                          <span className="text-xs text-muted-foreground/50">–</span>
-                        )}
+                          return (
+                            <motion.div
+                              key={project.id}
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: 1 }}
+                              transition={{ delay: index * 0.03 }}
+                              onClick={() => handleRowClick(project)}
+                              className={cn('grid table-row-interactive', GRID_COLS)}
+                            >
+                              {/* Project Info - Sticky */}
+                              <div className="sticky left-0 z-10 bg-card px-4 py-3 border-r border-border pl-10">
+                                <div className="flex flex-col">
+                                  <span className="font-mono text-xs text-muted-foreground">
+                                    {project.jobnummer}
+                                  </span>
+                                  <span className="text-sm font-medium text-foreground truncate">
+                                    {project.jobname}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Department Badge */}
+                              <div className="px-3 py-3 flex items-center">
+                                <Badge
+                                  variant="outline"
+                                  className={cn(
+                                    'text-xs font-medium',
+                                    project.department === 'client-hub'
+                                      ? 'border-primary/50 bg-primary/10 text-primary'
+                                      : 'border-purple-500/50 bg-purple-500/10 text-purple-400'
+                                  )}
+                                >
+                                  {project.department === 'client-hub' ? 'Hub' : 'TMX'}
+                                </Badge>
+                              </div>
+
+                              {/* Team */}
+                              <div className="px-3 py-3 flex items-center">
+                                <AvatarGroup
+                                  people={[
+                                    { name: project.projektManager, initials: project.projektManager.split(' ').map(n => n[0]).join('') },
+                                    { name: project.controller, initials: project.controller.split(' ').map(n => n[0]).join('') },
+                                  ]}
+                                />
+                              </div>
+
+                              {/* Status */}
+                              <div className="px-3 py-3 flex items-center">
+                                <div className="flex items-center gap-2">
+                                  <StatusBadge status={project.status} size="sm" />
+                                  {isProjectRisky(project.jobnummer) && (
+                                    <Badge variant="destructive" className="text-[10px] px-1.5 py-0.5">
+                                      Risk
+                                    </Badge>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Notes */}
+                              <div className="px-3 py-3 flex items-center">
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setSelectedProject(project);
+                                    setCommentsOpen(true);
+                                  }}
+                                  className={cn(
+                                    "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs border",
+                                    commentCount > 0
+                                      ? "border-primary/30 bg-primary/10 text-primary"
+                                      : "border-border text-muted-foreground hover:text-foreground"
+                                  )}
+                                >
+                                  <MessageSquare className="w-3.5 h-3.5" />
+                                  {commentCount > 0 ? commentCount : '–'}
+                                </button>
+                              </div>
+
+                              {/* Timeline */}
+                              <div className="px-3 py-3 flex items-center">
+                                <span className="text-xs text-muted-foreground whitespace-nowrap">
+                                  {formatDateDE(project.starttermin)} - {formatDateDE(project.endtermin)}
+                                </span>
+                              </div>
+
+                              {/* Prognose */}
+                              <div className="px-3 py-3 flex flex-col items-end justify-center">
+                                <span className="font-mono text-sm font-semibold text-foreground whitespace-nowrap">
+                                  {formatCurrencyEUR(project.prognose)}
+                                </span>
+                              </div>
+
+                              {/* Angebot */}
+                              <div className="px-3 py-3 flex flex-col items-end justify-center border-r border-border">
+                                <span className="font-mono text-xs text-muted-foreground">
+                                  {formatCurrencyEUR(project.angebot)}
+                                </span>
+                              </div>
+
+                              {/* Monthly Values */}
+                              {monthValues.map((value, idx) => (
+                                <div
+                                  key={idx}
+                                  className="px-1 py-3 flex items-center justify-center relative"
+                                >
+                                  {value > 0 && (
+                                    <>
+                                      <div
+                                        className={cn(
+                                          "absolute inset-x-1 bottom-1 rounded-sm",
+                                          project.department === 'client-hub' ? 'bg-primary/20' : 'bg-purple-500/20'
+                                        )}
+                                        style={{
+                                          height: `${Math.max(4, (value / maxMonthlyValue) * 100)}%`,
+                                          maxHeight: 'calc(100% - 8px)',
+                                        }}
+                                      />
+                                      <span className="relative font-mono text-xs text-foreground">
+                                        {(value / 1000).toFixed(0)}k
+                                      </span>
+                                    </>
+                                  )}
+                                  {value === 0 && (
+                                    <span className="text-xs text-muted-foreground/50">–</span>
+                                  )}
+                                </div>
+                              ))}
+                            </motion.div>
+                          );
+                        })}
                       </div>
-                    ))}
-                  </motion.div>
+                    )}
+                  </div>
                 );
               })}
             </div>
 
             {/* Footer Totals */}
             <div className="sticky bottom-0 bg-muted/50 border-t border-border">
-              <div className="grid grid-cols-[280px_90px_100px_120px_90px_180px_140px_140px_repeat(12,70px)] text-xs font-medium">
+              <div className={cn('grid text-xs font-medium', GRID_COLS)}>
                 <div className="sticky left-0 z-30 bg-muted/50 px-4 py-3 border-r border-border">
                   <span className="text-muted-foreground">
-                    {filteredProjects.length} Projekte
+                    {customerGroups.length} Kunden / {filteredProjects.length} Projekte
                   </span>
                 </div>
                 <div className="px-3 py-3" />
@@ -508,6 +649,12 @@ export const PrognoseGrid = () => {
         open={commentsOpen}
         onOpenChange={setCommentsOpen}
         project={selectedProject}
+      />
+
+      <CustomerNotesSheet
+        open={customerNotesOpen}
+        onOpenChange={setCustomerNotesOpen}
+        customerName={selectedCustomer}
       />
     </div>
   );

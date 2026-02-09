@@ -10,6 +10,7 @@ import {
   importHistory,
 } from '@/data/mockData';
 import type { ViewFilter } from '@/contexts/WorkspaceContext';
+import type { CustomerNote } from '@/types';
 import { useAuth } from '@/contexts/AuthContext';
 
 // ============================================================================
@@ -21,6 +22,7 @@ interface DatabaseSchema {
   teamMembers: TeamMember[];
   importHistory: ImportHistoryEntry[];
   comments: Record<string, CommentEntry[]>;
+  customerNotes: Record<string, CustomerNote[]>;
   snapshots: SnapshotEntry[];
   settings: {
     lastImport: string | null;
@@ -63,6 +65,10 @@ interface DataContextType {
 
   // Comments
   addComment: (projectId: string, text: string) => void;
+
+  // Customer Notes
+  customerNotes: Record<string, CustomerNote[]>;
+  addCustomerNote: (customerName: string, text: string) => void;
 
   // Project CRUD
   addProject: (project: Omit<Project, 'id'>) => Project;
@@ -224,6 +230,7 @@ const createInitialDatabase = (): DatabaseSchema => {
     teamMembers: [...clientHubTeamMembers, ...teamXTeamMembers],
     importHistory: [...importHistory],
     comments: {},
+    customerNotes: {},
     snapshots: [],
     settings: {
       lastImport: null,
@@ -240,6 +247,7 @@ const createEmptyDatabase = (): DatabaseSchema => ({
   teamMembers: [],
   importHistory: [],
   comments: {},
+  customerNotes: {},
   snapshots: [],
   settings: {
     lastImport: null,
@@ -330,6 +338,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [importHistory, setImportHistory] = useState<ImportHistoryEntry[]>([]);
   const [comments, setComments] = useState<Record<string, CommentEntry[]>>({});
+  const [customerNotes, setCustomerNotes] = useState<Record<string, CustomerNote[]>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [isFocusMode, setIsFocusMode] = useState(false);
@@ -362,6 +371,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       setTeamMembers(existingData.teamMembers ?? []);
       setImportHistory(existingData.importHistory ?? []);
       setComments(existingData.comments ?? {});
+      setCustomerNotes(existingData.customerNotes ?? {});
       setSnapshots(existingData.snapshots ?? []);
       return;
     }
@@ -373,7 +383,8 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       setTeamMembers(legacy.teamMembers ?? []);
       setImportHistory(legacy.importHistory ?? []);
       setComments(legacy.comments ?? {});
-      saveToStorage({ ...legacy, snapshots: legacy.snapshots ?? [] }, mode);
+      setCustomerNotes(legacy.customerNotes ?? {});
+      saveToStorage({ ...legacy, customerNotes: legacy.customerNotes ?? {}, snapshots: legacy.snapshots ?? [] }, mode);
       return;
     }
 
@@ -384,6 +395,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       setTeamMembers(empty.teamMembers);
       setImportHistory(empty.importHistory);
       setComments(empty.comments ?? {});
+      setCustomerNotes(empty.customerNotes ?? {});
       setSnapshots(empty.snapshots ?? []);
       saveToStorage(empty, mode);
       return;
@@ -395,6 +407,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     setTeamMembers(initialData.teamMembers);
     setImportHistory(initialData.importHistory);
     setComments(initialData.comments ?? {});
+    setCustomerNotes(initialData.customerNotes ?? {});
     setSnapshots(initialData.snapshots ?? []);
     saveToStorage(initialData, mode);
     console.log(`✅ Seeded ${initialData.projects.length} projects (${initialData.projects.filter(p => p.department === 'teamx').length} Team x)`);
@@ -430,6 +443,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       teamMembers,
       importHistory,
       comments,
+      customerNotes,
       snapshots,
       settings: {
         lastImport: new Date().toISOString(),
@@ -437,14 +451,14 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       },
     };
     saveToStorage(data, dataModeRef.current);
-  }, [projects, teamMembers, importHistory, comments, snapshots]);
+  }, [projects, teamMembers, importHistory, comments, customerNotes, snapshots]);
 
   // Auto-persist bei Änderungen (mit Debounce-Effekt durch useEffect dependency)
   useEffect(() => {
     if (!isLoading) {
       persistData();
     }
-  }, [projects, teamMembers, importHistory, comments, isLoading, persistData]);
+  }, [projects, teamMembers, importHistory, comments, customerNotes, isLoading, persistData]);
 
   // -------------------------------------------------------------------------
   // PROJECT CRUD
@@ -669,6 +683,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       setTeamMembers(data.teamMembers ?? []);
       setImportHistory(data.importHistory ?? []);
       setComments(data.comments ?? {});
+      setCustomerNotes(data.customerNotes ?? {});
       setSnapshots(data.snapshots ?? []);
     }
   }, [dataMode]);
@@ -677,12 +692,13 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     console.log('🔄 Resetting database to initial mock data...');
     localStorage.setItem(DATA_MODE_KEY, 'mock');
     setDataMode('mock');
-    
+
     const initialData = createInitialDatabase();
     setProjects(initialData.projects);
     setTeamMembers(initialData.teamMembers);
     setImportHistory(initialData.importHistory);
     setComments(initialData.comments ?? {});
+    setCustomerNotes(initialData.customerNotes ?? {});
     setSnapshots(initialData.snapshots ?? []);
     saveToStorage(initialData, 'mock');
   }, []);
@@ -696,6 +712,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     setTeamMembers(empty.teamMembers);
     setImportHistory(empty.importHistory);
     setComments(empty.comments ?? {});
+    setCustomerNotes(empty.customerNotes ?? {});
     setSnapshots(empty.snapshots ?? []);
     saveToStorage(empty, 'real');
   }, []);
@@ -731,13 +748,14 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       teamMembers,
       importHistory,
       comments,
+      customerNotes,
       snapshots,
       settings: {
         lastImport: new Date().toISOString(),
         version: DB_VERSION,
       },
     };
-  }, [projects, teamMembers, importHistory, comments, snapshots]);
+  }, [projects, teamMembers, importHistory, comments, customerNotes, snapshots]);
 
   const importData = useCallback((data: DatabaseSchema): void => {
     if (role === 'Team Lead') {
@@ -748,9 +766,10 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     setTeamMembers(data.teamMembers);
     setImportHistory(data.importHistory);
     setComments(data.comments ?? {});
+    // customerNotes werden bewusst NICHT durch Import überschrieben
     setSnapshots(data.snapshots ?? []);
-    saveToStorage(data, dataMode);
-  }, [role, dataMode]);
+    saveToStorage({ ...data, customerNotes }, dataMode);
+  }, [role, dataMode, customerNotes]);
 
   // -------------------------------------------------------------------------
   // CONTEXT VALUE
@@ -925,6 +944,25 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     }));
   }, [role]);
 
+  const addCustomerNote = useCallback((customerName: string, text: string) => {
+    if (role === 'Team Lead') {
+      console.warn('Viewer role cannot add customer notes');
+      return;
+    }
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const newNote: CustomerNote = {
+      id: generateId('cn'),
+      text: trimmed,
+      author: 'Current User',
+      timestamp: new Date().toISOString(),
+    };
+    setCustomerNotes((prev) => ({
+      ...prev,
+      [customerName]: [newNote, ...(prev[customerName] ?? [])],
+    }));
+  }, [role]);
+
   const value: DataContextType = {
     // State
     projects,
@@ -951,6 +989,10 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
 
     // Comments
     addComment,
+
+    // Customer Notes
+    customerNotes,
+    addCustomerNote,
 
     // Project CRUD
     addProject,

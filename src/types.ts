@@ -26,3 +26,10 @@ export type ClientPerformanceItem = {
   deltaPct: number;
   trend: 'Aufsteiger' | 'Absteiger' | 'Stabil';
 };
+
+export type CustomerNote = {
+  id: string;
+  text: string;
+  author: string;
+  timestamp: string;
+};
