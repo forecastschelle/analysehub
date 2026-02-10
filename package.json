@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "main": "electron-dist/main.js",
+  "main": "electron-dist/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -13,7 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "electron:compile": "tsc -p tsconfig.electron.json",
-    "dev:electron": "concurrently -k \"vite\" \"wait-on http://localhost:8080 && npm run electron:compile && electron electron-dist/main.js\"",
+    "dev:electron": "concurrently -k \"vite\" \"wait-on http://localhost:8080 && npm run electron:compile && electron electron-dist/main.cjs\"",
     "build:electron": "npm run build && npm run electron:compile && electron-builder"
   },
   "dependencies": {
