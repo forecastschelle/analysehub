@@ -1,7 +1,44 @@
-import { app, BrowserWindow, screen } from 'electron';
+import { app, BrowserWindow, screen, ipcMain } from 'electron';
 import path from 'path';
+import { JsonFileStore } from './database.cjs';
 
 const isDev = !app.isPackaged;
+
+// Datei-basierter Store initialisieren
+let store: InstanceType<typeof JsonFileStore>;
+
+function initStore() {
+  store = new JsonFileStore(app.getPath('userData'));
+  console.log(`[Forecast Hub] Datenverzeichnis: ${store.getDataDir()}`);
+}
+
+// ─── IPC Handler für Datenbankoperationen ────────────────────────────────────
+
+function registerIpcHandlers() {
+  ipcMain.handle('db:load', (_event, mode: string) => {
+    return store.load(mode);
+  });
+
+  ipcMain.handle('db:save', (_event, mode: string, data: unknown) => {
+    store.save(mode, data);
+    return true;
+  });
+
+  ipcMain.handle('db:getMode', () => {
+    return store.getMode();
+  });
+
+  ipcMain.handle('db:setMode', (_event, mode: string) => {
+    store.setMode(mode);
+    return true;
+  });
+
+  ipcMain.handle('db:getDataDir', () => {
+    return store.getDataDir();
+  });
+}
+
+// ─── Window ──────────────────────────────────────────────────────────────────
 
 function createWindow() {
   const { width: screenWidth, height: screenHeight } = screen.getPrimaryDisplay().workAreaSize;
@@ -33,7 +70,11 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  initStore();
+  registerIpcHandlers();
+  createWindow();
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

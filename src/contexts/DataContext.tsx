@@ -12,6 +12,14 @@ import {
 import type { ViewFilter } from '@/contexts/WorkspaceContext';
 import type { CustomerNote } from '@/types';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  loadData,
+  saveData,
+  getDataMode as getStoredDataMode,
+  setDataMode as setStoredDataMode,
+  loadLegacyData,
+  migrateLocalStorageToFile,
+} from '@/utils/storage';
 
 // ============================================================================
 // TYPES
@@ -100,8 +108,6 @@ interface DataContextType {
 // CONSTANTS
 // ============================================================================
 
-const STORAGE_KEY = 'client_manager_db';
-const DATA_MODE_KEY = 'client_manager_data_mode';
 const DB_VERSION = '1.0.0';
 
 // Team x Manager Pool für die Generierung neuer Projekte
@@ -255,51 +261,30 @@ const createEmptyDatabase = (): DatabaseSchema => ({
   },
 });
 
-const getStorageKey = (mode: 'mock' | 'real') => `${STORAGE_KEY}_${mode}`;
-const LEGACY_STORAGE_KEY = STORAGE_KEY;
-
 /**
- * Lädt Daten aus localStorage
+ * Lädt Daten (async – nutzt Electron File-Storage oder localStorage)
  */
-const loadFromStorage = (mode: 'mock' | 'real'): DatabaseSchema | null => {
-  try {
-    const stored = localStorage.getItem(getStorageKey(mode));
-    if (!stored) return null;
-
-    const parsed = JSON.parse(stored) as DatabaseSchema;
-    
-    // Versionscheck für zukünftige Migrationen
-    if (parsed.settings?.version !== DB_VERSION) {
-      console.warn('Database version mismatch, may need migration');
-    }
-
-    return parsed;
-  } catch (error) {
-    console.error('Failed to load from localStorage:', error);
-    return null;
+const loadFromStorage = async (mode: 'mock' | 'real'): Promise<DatabaseSchema | null> => {
+  const data = await loadData<DatabaseSchema>(mode);
+  if (data?.settings?.version && data.settings.version !== DB_VERSION) {
+    console.warn('Database version mismatch, may need migration');
   }
-};
-
-const loadLegacyStorage = (): DatabaseSchema | null => {
-  try {
-    const stored = localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (!stored) return null;
-    return JSON.parse(stored) as DatabaseSchema;
-  } catch (error) {
-    console.error('Failed to load legacy storage:', error);
-    return null;
-  }
+  return data;
 };
 
 /**
- * Speichert Daten in localStorage
+ * Legacy-Daten laden (nur Browser-Fallback)
+ */
+const loadLegacyStorage = async (): Promise<DatabaseSchema | null> => {
+  return loadLegacyData<DatabaseSchema>();
+};
+
+/**
+ * Speichert Daten (async – nutzt Electron File-Storage oder localStorage)
  */
 const saveToStorage = (data: DatabaseSchema, mode: 'mock' | 'real'): void => {
-  try {
-    localStorage.setItem(getStorageKey(mode), JSON.stringify(data));
-  } catch (error) {
-    console.error('Failed to save to localStorage:', error);
-  }
+  // Fire-and-forget – Daten sind bereits im React State
+  saveData(mode, data).catch((err) => console.error('Failed to save:', err));
 };
 
 // ============================================================================
@@ -363,10 +348,10 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
 
   const activeProjects = activeSnapshot ? activeSnapshot.projects : projects;
 
-  const loadDataForMode = useCallback((mode: 'mock' | 'real', allowLegacy: boolean = false) => {
-    const existingData = loadFromStorage(mode);
+  const loadDataForMode = useCallback(async (mode: 'mock' | 'real', allowLegacy: boolean = false) => {
+    const existingData = await loadFromStorage(mode);
     if (existingData) {
-      console.log('📦 Loading data from localStorage...');
+      console.log('📦 Loading data from storage...');
       setProjects(existingData.projects ?? []);
       setTeamMembers(existingData.teamMembers ?? []);
       setImportHistory(existingData.importHistory ?? []);
@@ -376,7 +361,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       return;
     }
 
-    const legacy = allowLegacy ? loadLegacyStorage() : null;
+    const legacy = allowLegacy ? await loadLegacyStorage() : null;
     if (legacy) {
       console.log('📦 Migrating legacy data to mode storage...');
       setProjects(legacy.projects ?? []);
@@ -418,14 +403,17 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
   // -------------------------------------------------------------------------
 
   useEffect(() => {
-    const initializeData = () => {
+    const initializeData = async () => {
       setIsLoading(true);
 
-      const storedMode = localStorage.getItem(DATA_MODE_KEY);
+      // Bei Electron: localStorage-Daten automatisch migrieren
+      await migrateLocalStorageToFile();
+
+      const storedMode = await getStoredDataMode();
       const nextMode = storedMode === 'real' ? 'real' : 'mock';
       setDataMode(nextMode);
       dataModeRef.current = nextMode;
-      loadDataForMode(nextMode, true);
+      await loadDataForMode(nextMode, true);
 
       setIsLoading(false);
     };
@@ -676,8 +664,8 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
   // UTILITIES
   // -------------------------------------------------------------------------
 
-  const refreshData = useCallback((): void => {
-    const data = loadFromStorage(dataMode);
+  const refreshData = useCallback(async (): Promise<void> => {
+    const data = await loadFromStorage(dataMode);
     if (data) {
       setProjects(data.projects ?? []);
       setTeamMembers(data.teamMembers ?? []);
@@ -690,7 +678,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
 
   const resetToMockData = useCallback((): void => {
     console.log('🔄 Resetting database to initial mock data...');
-    localStorage.setItem(DATA_MODE_KEY, 'mock');
+    setStoredDataMode('mock');
     setDataMode('mock');
 
     const initialData = createInitialDatabase();
@@ -705,7 +693,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
 
   const resetToEmptyData = useCallback((): void => {
     console.log('🧹 Clearing database (no mock data)...');
-    localStorage.setItem(DATA_MODE_KEY, 'real');
+    setStoredDataMode('real');
     setDataMode('real');
     const empty = createEmptyDatabase();
     setProjects(empty.projects);
@@ -717,15 +705,15 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     saveToStorage(empty, 'real');
   }, []);
 
-  const switchDataMode = useCallback((mode: 'mock' | 'real') => {
-    localStorage.setItem(DATA_MODE_KEY, mode);
+  const switchDataMode = useCallback(async (mode: 'mock' | 'real') => {
+    setStoredDataMode(mode);
     setDataMode(mode);
     dataModeRef.current = mode;
     setHistoryYearState(null);
     setHistorySnapshotIdState(null);
 
-    const mockData = loadFromStorage('mock');
-    const realData = loadFromStorage('real');
+    const mockData = await loadFromStorage('mock');
+    const realData = await loadFromStorage('real');
 
     if (mode === 'real' && !realData && mockData) {
       // Move current (likely real) data into real mode and re-seed mock.
@@ -739,7 +727,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       saveToStorage(initialData, 'mock');
     }
 
-    loadDataForMode(mode);
+    await loadDataForMode(mode);
   }, [loadDataForMode]);
 
   const exportData = useCallback((): DatabaseSchema => {
@@ -1040,4 +1028,3 @@ export const useData = (): DataContextType => {
 // ============================================================================
 
 export type { DatabaseSchema, DataContextType };
-export { STORAGE_KEY };
