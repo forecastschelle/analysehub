@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, FileWarning, Lightbulb, TrendingUp } from "lucide-react";
+import { AlertTriangle, ChevronDown, FileWarning, Lightbulb, TrendingUp } from "lucide-react";
 import { useData } from "@/contexts/DataContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { analyzeRiskDistribution, getOpenOfferAlerts, calculateCustomerFulfillment } from "@/utils/analyticsEngine";
@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 
 const RiskRadar = () => {
@@ -26,34 +27,47 @@ const RiskRadar = () => {
     customerName: string;
     message: string;
   } | null>(null);
-
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(true);
 
   return (
     <div className="space-y-6">
-      <Card className="border-border shadow-sm">
-        <CardHeader className="border-b pb-3 mb-4 flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
-          <Lightbulb className="h-5 w-5 text-blue-600" />
-          <CardTitle>Management Summary</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            Chancen sind Projekte &gt; 70% Wahrscheinlichkeit. Risiken sind überfällige Projekte oder hohes Volumen mit &lt; 40% Chance.
-            Offene Angebote zeigen Kunden mit hohem unausgeschöpftem Angebotspotenzial.
-          </p>
-        </CardContent>
-      </Card>
+      <Collapsible open={summaryOpen} onOpenChange={setSummaryOpen}>
+        <Card className="border-border shadow-sm">
+          <CollapsibleTrigger asChild>
+            <CardHeader className="border-b pb-3 flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100 cursor-pointer hover:bg-muted/30 transition-colors">
+              <Lightbulb className="h-5 w-5 text-blue-600" />
+              <CardTitle>Management Summary</CardTitle>
+              <ChevronDown className={cn("h-4 w-4 ml-auto text-muted-foreground transition-transform", summaryOpen && "rotate-180")} />
+            </CardHeader>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <CardContent className="pt-4">
+              <p className="text-sm text-muted-foreground">
+                Chancen sind Projekte &gt; 70% Wahrscheinlichkeit. Risiken sind überfällige Projekte oder hohes Volumen mit &lt; 40% Chance.
+                Offene Angebote zeigen Kunden mit hohem unausgeschöpftem Angebotspotenzial.
+              </p>
+            </CardContent>
+          </CollapsibleContent>
+        </Card>
+      </Collapsible>
 
       {/* Offene Angebote Alert Section */}
       {openOfferAlerts.length > 0 && (
-        <Card className="border-border shadow-sm border-amber-500/30">
-          <CardHeader className="border-b pb-3 mb-4 flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
-            <FileWarning className="h-5 w-5 text-amber-600" />
-            <CardTitle>Offene Angebote – Forecast vs. Fakturiert</CardTitle>
-            <Badge variant="outline" className="ml-2 text-xs border-amber-500/50 text-amber-600">
-              {openOfferAlerts.length} {openOfferAlerts.length === 1 ? 'Warnung' : 'Warnungen'}
-            </Badge>
-          </CardHeader>
-          <CardContent className="space-y-3">
+        <Collapsible open={alertsOpen} onOpenChange={setAlertsOpen}>
+          <Card className="border-border shadow-sm border-amber-500/30">
+            <CollapsibleTrigger asChild>
+              <CardHeader className="border-b pb-3 flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100 cursor-pointer hover:bg-muted/30 transition-colors">
+                <FileWarning className="h-5 w-5 text-amber-600" />
+                <CardTitle>Offene Angebote – Forecast vs. Fakturiert</CardTitle>
+                <Badge variant="outline" className="ml-2 text-xs border-amber-500/50 text-amber-600">
+                  {openOfferAlerts.length} {openOfferAlerts.length === 1 ? 'Warnung' : 'Warnungen'}
+                </Badge>
+                <ChevronDown className={cn("h-4 w-4 ml-auto text-muted-foreground transition-transform", alertsOpen && "rotate-180")} />
+              </CardHeader>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <CardContent className="space-y-3 pt-4">
             {openOfferAlerts.map((alert) => {
               const cf = customerFulfillment.find((c) => c.customerName === alert.customerName);
               return (
@@ -115,8 +129,10 @@ const RiskRadar = () => {
                 </Card>
               );
             })}
-          </CardContent>
-        </Card>
+              </CardContent>
+            </CollapsibleContent>
+          </Card>
+        </Collapsible>
       )}
 
       <div className="grid grid-cols-2 gap-6 max-lg:grid-cols-1">
