@@ -8,7 +8,7 @@ export interface Project {
   endtermin: string;
   projektManager: string;
   controller: string;
-  status: 'Sicher' | 'Wahrscheinlich' | 'Fraglich';
+  status: 'Sicher' | 'Wahrscheinlich' | 'Fraglich' | 'Kundenpotenzial';
   prognose: number;
   angebot: number;
   aufwand: number;
@@ -186,7 +186,7 @@ export const clientHubProjects: Project[] = [
     endtermin: '2026-10-31',
     projektManager: 'Anna K.',
     controller: 'Thomas W.',
-    status: 'Fraglich',
+    status: 'Kundenpotenzial',
     prognose: 72000,
     angebot: 85000,
     aufwand: 55000,
@@ -350,7 +350,7 @@ export const teamXProjects: Project[] = [
     endtermin: '2026-11-30',
     projektManager: 'Julia F.',
     controller: 'Daniel H.',
-    status: 'Fraglich',
+    status: 'Kundenpotenzial',
     prognose: 88000,
     angebot: 100000,
     aufwand: 62000,
@@ -519,10 +519,12 @@ export const calculateTotals = (filter: ViewFilter = 'global') => {
   const totalAufwand = filteredProjects.reduce((sum, p) => sum + p.aufwand, 0);
   const totalRechnungen = filteredProjects.reduce((sum, p) => sum + p.ausgangsrechnungen, 0);
   
-  // Weighted pipeline (Sicher=100%, Wahrscheinlich=70%, Fraglich=30%)
+  // Weighted pipeline (Sicher=100%, Wahrscheinlich=70%, Fraglich=30%, Kundenpotenzial=10%)
+  const STATUS_WEIGHTS: Record<Project['status'], number> = {
+    Sicher: 1, Wahrscheinlich: 0.7, Fraglich: 0.3, Kundenpotenzial: 0.1,
+  };
   const weightedPipeline = filteredProjects.reduce((sum, p) => {
-    const weight = p.status === 'Sicher' ? 1 : p.status === 'Wahrscheinlich' ? 0.7 : 0.3;
-    return sum + (p.prognose * weight);
+    return sum + (p.prognose * (STATUS_WEIGHTS[p.status] ?? 0.1));
   }, 0);
 
   return { totalPrognose, totalAngebot, totalAufwand, totalRechnungen, weightedPipeline };

@@ -1,9 +1,16 @@
 import { cn } from '@/lib/utils';
 
 interface StatusBadgeProps {
-  status: 'Sicher' | 'Wahrscheinlich' | 'Fraglich';
+  status: 'Sicher' | 'Wahrscheinlich' | 'Fraglich' | 'Kundenpotenzial';
   size?: 'sm' | 'md';
 }
+
+const STATUS_LABELS: Record<string, string> = {
+  Sicher: 'Sicher',
+  Wahrscheinlich: 'Wahrscheinlich',
+  Fraglich: 'Fraglich',
+  Kundenpotenzial: 'Potenzial',
+};
 
 export const StatusBadge = ({ status, size = 'md' }: StatusBadgeProps) => {
   return (
@@ -13,10 +20,11 @@ export const StatusBadge = ({ status, size = 'md' }: StatusBadgeProps) => {
         size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-xs',
         status === 'Sicher' && 'status-sicher',
         status === 'Wahrscheinlich' && 'status-wahrscheinlich',
-        status === 'Fraglich' && 'status-fraglich'
+        status === 'Fraglich' && 'status-fraglich',
+        status === 'Kundenpotenzial' && 'status-kundenpotenzial'
       )}
     >
-      {status}
+      {STATUS_LABELS[status] ?? status}
     </span>
   );
 };

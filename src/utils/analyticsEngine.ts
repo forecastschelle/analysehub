@@ -5,12 +5,14 @@ const STATUS_WEIGHT: Record<Project['status'], number> = {
   Sicher: 1,
   Wahrscheinlich: 0.7,
   Fraglich: 0.3,
+  Kundenpotenzial: 0.1,
 };
 
 const STATUS_PROBABILITY: Record<Project['status'], number> = {
   Sicher: 1,
   Wahrscheinlich: 0.7,
   Fraglich: 0.3,
+  Kundenpotenzial: 0.1,
 };
 
 const hashString = (value: string): number => {

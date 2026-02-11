@@ -113,7 +113,7 @@ const DB_VERSION = '1.0.0';
 // Team x Manager Pool für die Generierung neuer Projekte
 const TEAMX_MANAGERS = ['Sarah L.', 'Julia F.', 'Nina P.'];
 const TEAMX_CONTROLLERS = ['Mike T.', 'Daniel H.', 'Felix W.'];
-const STATUSES: Project['status'][] = ['Sicher', 'Wahrscheinlich', 'Fraglich'];
+const STATUSES: Project['status'][] = ['Sicher', 'Wahrscheinlich', 'Fraglich', 'Kundenpotenzial'];
 
 // Template für neue Team x Projekte
 const TEAMX_PROJECT_TEMPLATES = [
@@ -874,9 +874,10 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
   const riskJobnummerSet = useMemo(() => {
     const risky = new Set<string>();
     const statusRank: Record<Project['status'], number> = {
-      Sicher: 3,
-      Wahrscheinlich: 2,
-      Fraglich: 1,
+      Sicher: 4,
+      Wahrscheinlich: 3,
+      Fraglich: 2,
+      Kundenpotenzial: 1,
     };
 
     importHistory.forEach((entry) => {

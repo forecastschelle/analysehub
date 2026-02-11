@@ -148,6 +148,7 @@ export const PrognoseGrid = () => {
           sicher: projects.filter((p) => p.status === 'Sicher').length,
           wahrscheinlich: projects.filter((p) => p.status === 'Wahrscheinlich').length,
           fraglich: projects.filter((p) => p.status === 'Fraglich').length,
+          kundenpotenzial: projects.filter((p) => p.status === 'Kundenpotenzial').length,
         },
       }))
       .sort((a, b) => b.totalPrognose - a.totalPrognose);
@@ -246,7 +247,7 @@ export const PrognoseGrid = () => {
             <DropdownMenuContent>
               <DropdownMenuLabel>Status filtern</DropdownMenuLabel>
               <DropdownMenuSeparator />
-              {['Sicher', 'Wahrscheinlich', 'Fraglich'].map((status) => (
+              {['Sicher', 'Wahrscheinlich', 'Fraglich', 'Kundenpotenzial'].map((status) => (
                 <DropdownMenuCheckboxItem
                   key={status}
                   checked={statusFilter.includes(status)}
@@ -416,6 +417,11 @@ export const PrognoseGrid = () => {
                       {group.statusCounts.fraglich > 0 && (
                         <Badge variant="outline" className="text-xs border-red-500/50 bg-red-500/10 text-red-500">
                           {group.statusCounts.fraglich} Fraglich
+                        </Badge>
+                      )}
+                      {group.statusCounts.kundenpotenzial > 0 && (
+                        <Badge variant="outline" className="text-xs border-blue-500/50 bg-blue-500/10 text-blue-400">
+                          {group.statusCounts.kundenpotenzial} Potenzial
                         </Badge>
                       )}
 

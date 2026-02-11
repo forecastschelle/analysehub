@@ -24,9 +24,11 @@ const DashboardGlobal = () => {
     const totalForecast = projects.reduce((sum, project) => sum + project.prognose, 0);
     const totalBilled = projects.reduce((sum, project) => sum + project.ausgangsrechnungen, 0);
     const totalOffer = projects.reduce((sum, project) => sum + project.angebot, 0);
+    const STATUS_WEIGHTS: Record<string, number> = {
+      Sicher: 1, Wahrscheinlich: 0.7, Fraglich: 0.3, Kundenpotenzial: 0.1,
+    };
     const weightedPipeline = projects.reduce((sum, project) => {
-      const weight = project.status === 'Sicher' ? 1 : project.status === 'Wahrscheinlich' ? 0.7 : 0.4;
-      return sum + project.prognose * weight;
+      return sum + project.prognose * (STATUS_WEIGHTS[project.status] ?? 0.1);
     }, 0);
 
     return {

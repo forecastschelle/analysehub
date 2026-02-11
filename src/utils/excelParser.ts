@@ -146,12 +146,18 @@ const STATUS_MAP: Record<string, Project['status']> = {
   'sicher': 'Sicher',
   '100%': 'Sicher',
   '100': 'Sicher',
+  'beauftragt': 'Sicher',
   'wahrscheinlich': 'Wahrscheinlich',
+  'angeboten': 'Wahrscheinlich',
   '70%': 'Wahrscheinlich',
   '75%': 'Wahrscheinlich',
   'fraglich': 'Fraglich',
   'unwahrscheinlich': 'Fraglich',
   '30%': 'Fraglich',
+  'potenzial': 'Kundenpotenzial',
+  'kundenpotenzial': 'Kundenpotenzial',
+  'geplant': 'Kundenpotenzial',
+  '10%': 'Kundenpotenzial',
 };
 
 /**
