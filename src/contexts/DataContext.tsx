@@ -10,7 +10,7 @@ import {
   importHistory,
 } from '@/data/mockData';
 import type { ViewFilter } from '@/contexts/WorkspaceContext';
-import type { CustomerNote } from '@/types';
+import type { CustomerNote, HistoricalRevenueRow } from '@/types';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   loadData,
@@ -32,6 +32,7 @@ interface DatabaseSchema {
   comments: Record<string, CommentEntry[]>;
   customerNotes: Record<string, CustomerNote[]>;
   snapshots: SnapshotEntry[];
+  historicalRevenue?: HistoricalRevenueRow[];
   settings: {
     lastImport: string | null;
     version: string;
@@ -77,6 +78,10 @@ interface DataContextType {
   // Customer Notes
   customerNotes: Record<string, CustomerNote[]>;
   addCustomerNote: (customerName: string, text: string) => void;
+
+  // Historical Revenue
+  historicalRevenue: HistoricalRevenueRow[];
+  importHistoricalRevenue: (rows: HistoricalRevenueRow[]) => void;
 
   // Project CRUD
   addProject: (project: Omit<Project, 'id'>) => Project;
@@ -329,6 +334,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [dataMode, setDataMode] = useState<'mock' | 'real'>('mock');
   const [snapshots, setSnapshots] = useState<SnapshotEntry[]>([]);
+  const [historicalRevenue, setHistoricalRevenue] = useState<HistoricalRevenueRow[]>([]);
   const [historyYear, setHistoryYearState] = useState<string | null>(null);
   const [historySnapshotId, setHistorySnapshotIdState] = useState<string | null>(null);
   const dataModeRef = useRef<'mock' | 'real'>('mock');
@@ -358,6 +364,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       setComments(existingData.comments ?? {});
       setCustomerNotes(existingData.customerNotes ?? {});
       setSnapshots(existingData.snapshots ?? []);
+      setHistoricalRevenue(existingData.historicalRevenue ?? []);
       return;
     }
 
@@ -369,7 +376,8 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       setImportHistory(legacy.importHistory ?? []);
       setComments(legacy.comments ?? {});
       setCustomerNotes(legacy.customerNotes ?? {});
-      saveToStorage({ ...legacy, customerNotes: legacy.customerNotes ?? {}, snapshots: legacy.snapshots ?? [] }, mode);
+      setHistoricalRevenue(legacy.historicalRevenue ?? []);
+      saveToStorage({ ...legacy, customerNotes: legacy.customerNotes ?? {}, snapshots: legacy.snapshots ?? [], historicalRevenue: legacy.historicalRevenue ?? [] }, mode);
       return;
     }
 
@@ -382,6 +390,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       setComments(empty.comments ?? {});
       setCustomerNotes(empty.customerNotes ?? {});
       setSnapshots(empty.snapshots ?? []);
+      setHistoricalRevenue(empty.historicalRevenue ?? []);
       saveToStorage(empty, mode);
       return;
     }
@@ -394,6 +403,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     setComments(initialData.comments ?? {});
     setCustomerNotes(initialData.customerNotes ?? {});
     setSnapshots(initialData.snapshots ?? []);
+    setHistoricalRevenue(initialData.historicalRevenue ?? []);
     saveToStorage(initialData, mode);
     console.log(`✅ Seeded ${initialData.projects.length} projects (${initialData.projects.filter(p => p.department === 'teamx').length} Team x)`);
   }, []);
@@ -433,20 +443,21 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       comments,
       customerNotes,
       snapshots,
+      historicalRevenue,
       settings: {
         lastImport: new Date().toISOString(),
         version: DB_VERSION,
       },
     };
     saveToStorage(data, dataModeRef.current);
-  }, [projects, teamMembers, importHistory, comments, customerNotes, snapshots]);
+  }, [projects, teamMembers, importHistory, comments, customerNotes, snapshots, historicalRevenue]);
 
   // Auto-persist bei Änderungen (mit Debounce-Effekt durch useEffect dependency)
   useEffect(() => {
     if (!isLoading) {
       persistData();
     }
-  }, [projects, teamMembers, importHistory, comments, customerNotes, isLoading, persistData]);
+  }, [projects, teamMembers, importHistory, comments, customerNotes, historicalRevenue, isLoading, persistData]);
 
   // -------------------------------------------------------------------------
   // PROJECT CRUD
@@ -673,6 +684,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       setComments(data.comments ?? {});
       setCustomerNotes(data.customerNotes ?? {});
       setSnapshots(data.snapshots ?? []);
+      setHistoricalRevenue(data.historicalRevenue ?? []);
     }
   }, [dataMode]);
 
@@ -688,6 +700,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     setComments(initialData.comments ?? {});
     setCustomerNotes(initialData.customerNotes ?? {});
     setSnapshots(initialData.snapshots ?? []);
+    setHistoricalRevenue(initialData.historicalRevenue ?? []);
     saveToStorage(initialData, 'mock');
   }, []);
 
@@ -702,6 +715,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     setComments(empty.comments ?? {});
     setCustomerNotes(empty.customerNotes ?? {});
     setSnapshots(empty.snapshots ?? []);
+    setHistoricalRevenue(empty.historicalRevenue ?? []);
     saveToStorage(empty, 'real');
   }, []);
 
@@ -738,12 +752,13 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       comments,
       customerNotes,
       snapshots,
+      historicalRevenue,
       settings: {
         lastImport: new Date().toISOString(),
         version: DB_VERSION,
       },
     };
-  }, [projects, teamMembers, importHistory, comments, customerNotes, snapshots]);
+  }, [projects, teamMembers, importHistory, comments, customerNotes, snapshots, historicalRevenue]);
 
   const importData = useCallback((data: DatabaseSchema): void => {
     if (role === 'Team Lead') {
@@ -756,6 +771,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     setComments(data.comments ?? {});
     // customerNotes werden bewusst NICHT durch Import überschrieben
     setSnapshots(data.snapshots ?? []);
+    setHistoricalRevenue(data.historicalRevenue ?? []);
     saveToStorage({ ...data, customerNotes }, dataMode);
   }, [role, dataMode, customerNotes]);
 
@@ -780,6 +796,14 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       setHistoryYearState(null);
     }
   }, []);
+
+  const importHistoricalRevenue = useCallback((rows: HistoricalRevenueRow[]): void => {
+    if (role === 'Team Lead') {
+      console.warn('Viewer role cannot import historical data');
+      return;
+    }
+    setHistoricalRevenue(rows);
+  }, [role]);
 
   const clearHistoryView = useCallback(() => {
     setHistoryYearState(null);
@@ -982,6 +1006,10 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     // Customer Notes
     customerNotes,
     addCustomerNote,
+
+    // Historical Revenue
+    historicalRevenue,
+    importHistoricalRevenue,
 
     // Project CRUD
     addProject,

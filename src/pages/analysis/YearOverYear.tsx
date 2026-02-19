@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useData } from "@/contexts/DataContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
-import { calculateRevenueBridge, generateHistoricalComparison, generateKeyTakeaways } from "@/utils/analyticsEngine";
+import { calculateRevenueBridge, generateHistoricalComparison, generateKeyTakeaways, getClientName } from "@/utils/analyticsEngine";
 import { formatCurrency } from "@/data/mockData";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,18 +11,35 @@ import { Switch } from "@/components/ui/switch";
 
 const YearOverYear = () => {
   const { viewFilter } = useWorkspace();
-  const { getFilteredProjects, dataMode } = useData();
+  const { getFilteredProjects, dataMode, historicalRevenue } = useData();
   const projects = useMemo(() => getFilteredProjects(viewFilter), [getFilteredProjects, viewFilter]);
   const baseComparison = generateHistoricalComparison(projects);
+
+  // Compute real historical monthly totals for previous year from imported data
+  const prevYearHistorical = useMemo(() => {
+    const prevYear = 2025;
+    const prevYearRows = historicalRevenue.filter(r => r.year === prevYear);
+    if (prevYearRows.length === 0) return null;
+    // Sum all customer monthly values
+    const monthly = new Array(12).fill(0);
+    prevYearRows.forEach(row => {
+      row.monthly.forEach((val, idx) => { monthly[idx] += val; });
+    });
+    const total = monthly.reduce((s: number, v: number) => s + v, 0);
+    return { monthly, total };
+  }, [historicalRevenue]);
+
+  const hasRealHistory = prevYearHistorical !== null && prevYearHistorical.total > 0;
+
   const [compareEnabled, setCompareEnabled] = useState(dataMode === "mock");
   useEffect(() => {
-    if (dataMode === "mock") {
+    if (dataMode === "mock" || hasRealHistory) {
       setCompareEnabled(true);
     } else {
       setCompareEnabled(false);
     }
-  }, [dataMode]);
-  const hasComparison = dataMode === "mock" || compareEnabled;
+  }, [dataMode, hasRealHistory]);
+  const hasComparison = dataMode === "mock" || hasRealHistory || compareEnabled;
   const comparison = hasComparison ? baseComparison : { ...baseComparison, lastYear: 0, deltaYoY: 0 };
   const takeaways = useMemo(() => {
     if (hasComparison) return generateKeyTakeaways(projects, "growth");
@@ -36,20 +53,15 @@ const YearOverYear = () => {
   const revenueBridge = useMemo(() => calculateRevenueBridge(projects), [projects]);
   const currentYear = 2026;
   const prevYear = currentYear - 1;
-  const data = [
-    { name: "Jan", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
-    { name: "Feb", year2025: comparison.lastYear * 0.07, year2026: comparison.current * 0.07 },
-    { name: "Mar", year2025: comparison.lastYear * 0.09, year2026: comparison.current * 0.09 },
-    { name: "Apr", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
-    { name: "May", year2025: comparison.lastYear * 0.09, year2026: comparison.current * 0.09 },
-    { name: "Jun", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
-    { name: "Jul", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
-    { name: "Aug", year2025: comparison.lastYear * 0.07, year2026: comparison.current * 0.07 },
-    { name: "Sep", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
-    { name: "Oct", year2025: comparison.lastYear * 0.08, year2026: comparison.current * 0.08 },
-    { name: "Nov", year2025: comparison.lastYear * 0.09, year2026: comparison.current * 0.09 },
-    { name: "Dec", year2025: comparison.lastYear * 0.09, year2026: comparison.current * 0.09 },
-  ];
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const mockDistribution = [0.08, 0.07, 0.09, 0.08, 0.09, 0.08, 0.08, 0.07, 0.08, 0.08, 0.09, 0.09];
+  const data = monthNames.map((name, idx) => ({
+    name,
+    year2025: hasRealHistory
+      ? prevYearHistorical!.monthly[idx]
+      : comparison.lastYear * mockDistribution[idx],
+    year2026: comparison.current * mockDistribution[idx],
+  }));
   const total2025 = hasComparison ? data.reduce((sum, item) => sum + item.year2025, 0) : 0;
   const total2026 = data.reduce((sum, item) => sum + item.year2026, 0);
   const deltaValue = hasComparison ? total2026 - total2025 : 0;

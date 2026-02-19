@@ -11,7 +11,10 @@ import { formatCurrency } from "@/data/mockData";
 import {
   calculateSimulation, getClientName, getCustomerBillingPatterns,
   getHistoricalOverlayData,
+  type CustomerBillingPattern,
+  type ForecastWithHistoricalOverlay,
 } from "@/utils/analyticsEngine";
+import type { HistoricalRevenueRow } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -24,7 +27,7 @@ import { cn } from "@/lib/utils";
 
 const ScenarioSimulator = () => {
   const { viewFilter } = useWorkspace();
-  const { getFilteredProjects } = useData();
+  const { getFilteredProjects, historicalRevenue } = useData();
   const navigate = useNavigate();
   const [sentiment, setSentiment] = useState(0);
   const [delayMonths, setDelayMonths] = useState(0);
@@ -65,20 +68,91 @@ const ScenarioSimulator = () => {
     [budgetCutPct, delayMonths, includeFraglich, projects, scopeChangePct, selectedClient, selectedProject, sentiment, winRateBoost],
   );
 
-  // Historical patterns
-  const billingPatterns = useMemo(() => getCustomerBillingPatterns(), []);
+  // Historical patterns — use imported data if available, otherwise mock
+  const hasImportedHistory = historicalRevenue.length > 0;
+
+  const importedPatterns = useMemo((): CustomerBillingPattern[] => {
+    if (!hasImportedHistory) return [];
+    const monthNames = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+    const grouped = new Map<string, HistoricalRevenueRow[]>();
+    historicalRevenue.forEach(r => {
+      const existing = grouped.get(r.customerName) ?? [];
+      existing.push(r);
+      grouped.set(r.customerName, existing);
+    });
+    return Array.from(grouped.entries()).map(([customerName, rows]) => {
+      const years = [...new Set(rows.map(r => r.year))].sort();
+      const yearlyData = rows.map(r => ({ year: r.year, monthly: r.monthly }));
+      const avgMonthly = Array.from({ length: 12 }, (_, idx) => {
+        const vals = yearlyData.map(yd => yd.monthly[idx]);
+        return vals.reduce((s, v) => s + v, 0) / vals.length;
+      });
+      const totalAvg = avgMonthly.reduce((s, v) => s + v, 0);
+      const normalizedDistribution = totalAvg > 0
+        ? avgMonthly.map(v => v / totalAvg)
+        : avgMonthly.map(() => 1 / 12);
+      const peakMonth = avgMonthly.indexOf(Math.max(...avgMonthly));
+      const peakPct = Math.round(normalizedDistribution[peakMonth] * 100);
+      const h1Share = normalizedDistribution.slice(0, 6).reduce((s, v) => s + v, 0);
+      let patternDescription: string;
+      if (h1Share > 0.65) patternDescription = `H1-lastig, Peak in ${monthNames[peakMonth]} (${peakPct}%)`;
+      else if (h1Share < 0.35) patternDescription = `H2-lastig, Peak in ${monthNames[peakMonth]} (${peakPct}%)`;
+      else patternDescription = `Ausgeglichen, Peak in ${monthNames[peakMonth]} (${peakPct}%)`;
+      return { customerName, normalizedDistribution, avgYearlyRevenue: totalAvg, years, yearlyData, peakMonth, patternDescription };
+    });
+  }, [historicalRevenue, hasImportedHistory]);
+
+  const billingPatterns = useMemo(
+    () => hasImportedHistory ? importedPatterns : getCustomerBillingPatterns(),
+    [hasImportedHistory, importedPatterns],
+  );
 
   const selectedHistoryPattern = useMemo(
     () => billingPatterns.find((p) => p.customerName === historyClient),
     [billingPatterns, historyClient],
   );
 
-  const historyOverlayData = useMemo(() => {
+  const historyOverlayData = useMemo((): ForecastWithHistoricalOverlay[] => {
     if (!historyClient) return [];
     const clientProjects = projects.filter((p) => getClientName(p.jobname) === historyClient);
     const totalForecast = clientProjects.reduce((sum, p) => sum + p.prognose, 0);
+
+    if (hasImportedHistory && selectedHistoryPattern) {
+      const monthNames = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+      return monthNames.map((month, idx) => {
+        const yearData: Record<number, number> = {};
+        selectedHistoryPattern.yearlyData.forEach(yd => { yearData[yd.year] = yd.monthly[idx]; });
+        // Pick up to 3 most recent years for display
+        const allYears = Object.keys(yearData).map(Number).sort();
+        const y1 = allYears[allYears.length - 3] ?? 0;
+        const y2 = allYears[allYears.length - 2] ?? 0;
+        const y3 = allYears[allYears.length - 1] ?? 0;
+        return {
+          month,
+          forecast: totalForecast / 12,
+          historicalAvg: selectedHistoryPattern.avgYearlyRevenue * selectedHistoryPattern.normalizedDistribution[idx],
+          historicalScaled: totalForecast * selectedHistoryPattern.normalizedDistribution[idx],
+          year2023: yearData[y1] ?? 0,
+          year2024: yearData[y2] ?? 0,
+          year2025: yearData[y3] ?? 0,
+        };
+      });
+    }
+
     return getHistoricalOverlayData(historyClient, totalForecast);
-  }, [historyClient, projects]);
+  }, [historyClient, projects, hasImportedHistory, selectedHistoryPattern]);
+
+  // Determine the 3 displayed year labels for the chart
+  const overlayYearLabels = useMemo(() => {
+    if (hasImportedHistory && selectedHistoryPattern) {
+      const allYears = [...selectedHistoryPattern.years].sort();
+      const y1 = allYears[allYears.length - 3];
+      const y2 = allYears[allYears.length - 2];
+      const y3 = allYears[allYears.length - 1];
+      return { y1: y1 ?? 2023, y2: y2 ?? 2024, y3: y3 ?? 2025 };
+    }
+    return { y1: 2023, y2: 2024, y3: 2025 };
+  }, [hasImportedHistory, selectedHistoryPattern]);
 
   // Set default history client
   useMemo(() => {
@@ -475,7 +549,7 @@ const ScenarioSimulator = () => {
                         Historische Kurven – {historyClient}
                       </h3>
                       <p className="text-sm text-muted-foreground mb-4">
-                        Jahresvergleich der tatsächlichen Abrechnungen (2023–2025)
+                        Jahresvergleich der tatsächlichen Abrechnungen ({overlayYearLabels.y1}–{overlayYearLabels.y3})
                       </p>
                       <ResponsiveContainer width="100%" height={280}>
                         <LineChart data={historyOverlayData} margin={{ left: 4, right: 4, top: 10 }}>
@@ -493,9 +567,9 @@ const ScenarioSimulator = () => {
                             formatter={tooltipFormatter}
                           />
                           <Legend />
-                          <Line type="monotone" dataKey="year2023" name="2023" stroke="hsl(220 9% 65%)" strokeWidth={1.5} strokeDasharray="4 4" dot={false} />
-                          <Line type="monotone" dataKey="year2024" name="2024" stroke="hsl(215 70% 55%)" strokeWidth={1.5} strokeDasharray="4 4" dot={false} />
-                          <Line type="monotone" dataKey="year2025" name="2025" stroke="hsl(142 70% 45%)" strokeWidth={2} dot={false} />
+                          <Line type="monotone" dataKey="year2023" name={String(overlayYearLabels.y1)} stroke="hsl(220 9% 65%)" strokeWidth={1.5} strokeDasharray="4 4" dot={false} />
+                          <Line type="monotone" dataKey="year2024" name={String(overlayYearLabels.y2)} stroke="hsl(215 70% 55%)" strokeWidth={1.5} strokeDasharray="4 4" dot={false} />
+                          <Line type="monotone" dataKey="year2025" name={String(overlayYearLabels.y3)} stroke="hsl(142 70% 45%)" strokeWidth={2} dot={false} />
                         </LineChart>
                       </ResponsiveContainer>
                     </CardContent>

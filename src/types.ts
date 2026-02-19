@@ -33,3 +33,12 @@ export type CustomerNote = {
   author: string;
   timestamp: string;
 };
+
+export interface HistoricalRevenueRow {
+  customerName: string;
+  year: number;
+  monthly: number[];  // 12 values (index 0 = January)
+  total: number;
+  category?: string;  // last seen black category header (e.g. "MOVE")
+  colorTag?: string;  // color of Gesamt cell if detected (green/orange/yellow/brown)
+}
