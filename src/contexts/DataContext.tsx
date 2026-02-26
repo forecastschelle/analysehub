@@ -10,7 +10,16 @@ import {
   importHistory,
 } from '@/data/mockData';
 import type { ViewFilter } from '@/contexts/WorkspaceContext';
+import type { CustomerNote, HistoricalRevenueRow } from '@/types';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  loadData,
+  saveData,
+  getDataMode as getStoredDataMode,
+  setDataMode as setStoredDataMode,
+  loadLegacyData,
+  migrateLocalStorageToFile,
+} from '@/utils/storage';
 
 // ============================================================================
 // TYPES
@@ -21,7 +30,9 @@ interface DatabaseSchema {
   teamMembers: TeamMember[];
   importHistory: ImportHistoryEntry[];
   comments: Record<string, CommentEntry[]>;
+  customerNotes: Record<string, CustomerNote[]>;
   snapshots: SnapshotEntry[];
+  historicalRevenue?: HistoricalRevenueRow[];
   settings: {
     lastImport: string | null;
     version: string;
@@ -64,6 +75,14 @@ interface DataContextType {
   // Comments
   addComment: (projectId: string, text: string) => void;
 
+  // Customer Notes
+  customerNotes: Record<string, CustomerNote[]>;
+  addCustomerNote: (customerName: string, text: string) => void;
+
+  // Historical Revenue
+  historicalRevenue: HistoricalRevenueRow[];
+  importHistoricalRevenue: (rows: HistoricalRevenueRow[]) => void;
+
   // Project CRUD
   addProject: (project: Omit<Project, 'id'>) => Project;
   updateProject: (id: string, updates: Partial<Project>) => void;
@@ -94,14 +113,12 @@ interface DataContextType {
 // CONSTANTS
 // ============================================================================
 
-const STORAGE_KEY = 'client_manager_db';
-const DATA_MODE_KEY = 'client_manager_data_mode';
 const DB_VERSION = '1.0.0';
 
 // Team x Manager Pool für die Generierung neuer Projekte
 const TEAMX_MANAGERS = ['Sarah L.', 'Julia F.', 'Nina P.'];
 const TEAMX_CONTROLLERS = ['Mike T.', 'Daniel H.', 'Felix W.'];
-const STATUSES: Project['status'][] = ['Sicher', 'Wahrscheinlich', 'Fraglich'];
+const STATUSES: Project['status'][] = ['Sicher', 'Wahrscheinlich', 'Fraglich', 'Kundenpotenzial'];
 
 // Template für neue Team x Projekte
 const TEAMX_PROJECT_TEMPLATES = [
@@ -224,6 +241,7 @@ const createInitialDatabase = (): DatabaseSchema => {
     teamMembers: [...clientHubTeamMembers, ...teamXTeamMembers],
     importHistory: [...importHistory],
     comments: {},
+    customerNotes: {},
     snapshots: [],
     settings: {
       lastImport: null,
@@ -240,6 +258,7 @@ const createEmptyDatabase = (): DatabaseSchema => ({
   teamMembers: [],
   importHistory: [],
   comments: {},
+  customerNotes: {},
   snapshots: [],
   settings: {
     lastImport: null,
@@ -247,51 +266,30 @@ const createEmptyDatabase = (): DatabaseSchema => ({
   },
 });
 
-const getStorageKey = (mode: 'mock' | 'real') => `${STORAGE_KEY}_${mode}`;
-const LEGACY_STORAGE_KEY = STORAGE_KEY;
-
 /**
- * Lädt Daten aus localStorage
+ * Lädt Daten (async – nutzt Electron File-Storage oder localStorage)
  */
-const loadFromStorage = (mode: 'mock' | 'real'): DatabaseSchema | null => {
-  try {
-    const stored = localStorage.getItem(getStorageKey(mode));
-    if (!stored) return null;
-
-    const parsed = JSON.parse(stored) as DatabaseSchema;
-    
-    // Versionscheck für zukünftige Migrationen
-    if (parsed.settings?.version !== DB_VERSION) {
-      console.warn('Database version mismatch, may need migration');
-    }
-
-    return parsed;
-  } catch (error) {
-    console.error('Failed to load from localStorage:', error);
-    return null;
+const loadFromStorage = async (mode: 'mock' | 'real'): Promise<DatabaseSchema | null> => {
+  const data = await loadData<DatabaseSchema>(mode);
+  if (data?.settings?.version && data.settings.version !== DB_VERSION) {
+    console.warn('Database version mismatch, may need migration');
   }
-};
-
-const loadLegacyStorage = (): DatabaseSchema | null => {
-  try {
-    const stored = localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (!stored) return null;
-    return JSON.parse(stored) as DatabaseSchema;
-  } catch (error) {
-    console.error('Failed to load legacy storage:', error);
-    return null;
-  }
+  return data;
 };
 
 /**
- * Speichert Daten in localStorage
+ * Legacy-Daten laden (nur Browser-Fallback)
+ */
+const loadLegacyStorage = async (): Promise<DatabaseSchema | null> => {
+  return loadLegacyData<DatabaseSchema>();
+};
+
+/**
+ * Speichert Daten (async – nutzt Electron File-Storage oder localStorage)
  */
 const saveToStorage = (data: DatabaseSchema, mode: 'mock' | 'real'): void => {
-  try {
-    localStorage.setItem(getStorageKey(mode), JSON.stringify(data));
-  } catch (error) {
-    console.error('Failed to save to localStorage:', error);
-  }
+  // Fire-and-forget – Daten sind bereits im React State
+  saveData(mode, data).catch((err) => console.error('Failed to save:', err));
 };
 
 // ============================================================================
@@ -330,11 +328,13 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [importHistory, setImportHistory] = useState<ImportHistoryEntry[]>([]);
   const [comments, setComments] = useState<Record<string, CommentEntry[]>>({});
+  const [customerNotes, setCustomerNotes] = useState<Record<string, CustomerNote[]>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [dataMode, setDataMode] = useState<'mock' | 'real'>('mock');
   const [snapshots, setSnapshots] = useState<SnapshotEntry[]>([]);
+  const [historicalRevenue, setHistoricalRevenue] = useState<HistoricalRevenueRow[]>([]);
   const [historyYear, setHistoryYearState] = useState<string | null>(null);
   const [historySnapshotId, setHistorySnapshotIdState] = useState<string | null>(null);
   const dataModeRef = useRef<'mock' | 'real'>('mock');
@@ -354,26 +354,30 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
 
   const activeProjects = activeSnapshot ? activeSnapshot.projects : projects;
 
-  const loadDataForMode = useCallback((mode: 'mock' | 'real', allowLegacy: boolean = false) => {
-    const existingData = loadFromStorage(mode);
+  const loadDataForMode = useCallback(async (mode: 'mock' | 'real', allowLegacy: boolean = false) => {
+    const existingData = await loadFromStorage(mode);
     if (existingData) {
-      console.log('📦 Loading data from localStorage...');
+      console.log('📦 Loading data from storage...');
       setProjects(existingData.projects ?? []);
       setTeamMembers(existingData.teamMembers ?? []);
       setImportHistory(existingData.importHistory ?? []);
       setComments(existingData.comments ?? {});
+      setCustomerNotes(existingData.customerNotes ?? {});
       setSnapshots(existingData.snapshots ?? []);
+      setHistoricalRevenue(existingData.historicalRevenue ?? []);
       return;
     }
 
-    const legacy = allowLegacy ? loadLegacyStorage() : null;
+    const legacy = allowLegacy ? await loadLegacyStorage() : null;
     if (legacy) {
       console.log('📦 Migrating legacy data to mode storage...');
       setProjects(legacy.projects ?? []);
       setTeamMembers(legacy.teamMembers ?? []);
       setImportHistory(legacy.importHistory ?? []);
       setComments(legacy.comments ?? {});
-      saveToStorage({ ...legacy, snapshots: legacy.snapshots ?? [] }, mode);
+      setCustomerNotes(legacy.customerNotes ?? {});
+      setHistoricalRevenue(legacy.historicalRevenue ?? []);
+      saveToStorage({ ...legacy, customerNotes: legacy.customerNotes ?? {}, snapshots: legacy.snapshots ?? [], historicalRevenue: legacy.historicalRevenue ?? [] }, mode);
       return;
     }
 
@@ -384,7 +388,9 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       setTeamMembers(empty.teamMembers);
       setImportHistory(empty.importHistory);
       setComments(empty.comments ?? {});
+      setCustomerNotes(empty.customerNotes ?? {});
       setSnapshots(empty.snapshots ?? []);
+      setHistoricalRevenue(empty.historicalRevenue ?? []);
       saveToStorage(empty, mode);
       return;
     }
@@ -395,7 +401,9 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     setTeamMembers(initialData.teamMembers);
     setImportHistory(initialData.importHistory);
     setComments(initialData.comments ?? {});
+    setCustomerNotes(initialData.customerNotes ?? {});
     setSnapshots(initialData.snapshots ?? []);
+    setHistoricalRevenue(initialData.historicalRevenue ?? []);
     saveToStorage(initialData, mode);
     console.log(`✅ Seeded ${initialData.projects.length} projects (${initialData.projects.filter(p => p.department === 'teamx').length} Team x)`);
   }, []);
@@ -405,14 +413,17 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
   // -------------------------------------------------------------------------
 
   useEffect(() => {
-    const initializeData = () => {
+    const initializeData = async () => {
       setIsLoading(true);
 
-      const storedMode = localStorage.getItem(DATA_MODE_KEY);
+      // Bei Electron: localStorage-Daten automatisch migrieren
+      await migrateLocalStorageToFile();
+
+      const storedMode = await getStoredDataMode();
       const nextMode = storedMode === 'real' ? 'real' : 'mock';
       setDataMode(nextMode);
       dataModeRef.current = nextMode;
-      loadDataForMode(nextMode, true);
+      await loadDataForMode(nextMode, true);
 
       setIsLoading(false);
     };
@@ -430,21 +441,23 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       teamMembers,
       importHistory,
       comments,
+      customerNotes,
       snapshots,
+      historicalRevenue,
       settings: {
         lastImport: new Date().toISOString(),
         version: DB_VERSION,
       },
     };
     saveToStorage(data, dataModeRef.current);
-  }, [projects, teamMembers, importHistory, comments, snapshots]);
+  }, [projects, teamMembers, importHistory, comments, customerNotes, snapshots, historicalRevenue]);
 
   // Auto-persist bei Änderungen (mit Debounce-Effekt durch useEffect dependency)
   useEffect(() => {
     if (!isLoading) {
       persistData();
     }
-  }, [projects, teamMembers, importHistory, comments, isLoading, persistData]);
+  }, [projects, teamMembers, importHistory, comments, customerNotes, historicalRevenue, isLoading, persistData]);
 
   // -------------------------------------------------------------------------
   // PROJECT CRUD
@@ -662,53 +675,59 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
   // UTILITIES
   // -------------------------------------------------------------------------
 
-  const refreshData = useCallback((): void => {
-    const data = loadFromStorage(dataMode);
+  const refreshData = useCallback(async (): Promise<void> => {
+    const data = await loadFromStorage(dataMode);
     if (data) {
       setProjects(data.projects ?? []);
       setTeamMembers(data.teamMembers ?? []);
       setImportHistory(data.importHistory ?? []);
       setComments(data.comments ?? {});
+      setCustomerNotes(data.customerNotes ?? {});
       setSnapshots(data.snapshots ?? []);
+      setHistoricalRevenue(data.historicalRevenue ?? []);
     }
   }, [dataMode]);
 
   const resetToMockData = useCallback((): void => {
     console.log('🔄 Resetting database to initial mock data...');
-    localStorage.setItem(DATA_MODE_KEY, 'mock');
+    setStoredDataMode('mock');
     setDataMode('mock');
-    
+
     const initialData = createInitialDatabase();
     setProjects(initialData.projects);
     setTeamMembers(initialData.teamMembers);
     setImportHistory(initialData.importHistory);
     setComments(initialData.comments ?? {});
+    setCustomerNotes(initialData.customerNotes ?? {});
     setSnapshots(initialData.snapshots ?? []);
+    setHistoricalRevenue(initialData.historicalRevenue ?? []);
     saveToStorage(initialData, 'mock');
   }, []);
 
   const resetToEmptyData = useCallback((): void => {
     console.log('🧹 Clearing database (no mock data)...');
-    localStorage.setItem(DATA_MODE_KEY, 'real');
+    setStoredDataMode('real');
     setDataMode('real');
     const empty = createEmptyDatabase();
     setProjects(empty.projects);
     setTeamMembers(empty.teamMembers);
     setImportHistory(empty.importHistory);
     setComments(empty.comments ?? {});
+    setCustomerNotes(empty.customerNotes ?? {});
     setSnapshots(empty.snapshots ?? []);
+    setHistoricalRevenue(empty.historicalRevenue ?? []);
     saveToStorage(empty, 'real');
   }, []);
 
-  const switchDataMode = useCallback((mode: 'mock' | 'real') => {
-    localStorage.setItem(DATA_MODE_KEY, mode);
+  const switchDataMode = useCallback(async (mode: 'mock' | 'real') => {
+    setStoredDataMode(mode);
     setDataMode(mode);
     dataModeRef.current = mode;
     setHistoryYearState(null);
     setHistorySnapshotIdState(null);
 
-    const mockData = loadFromStorage('mock');
-    const realData = loadFromStorage('real');
+    const mockData = await loadFromStorage('mock');
+    const realData = await loadFromStorage('real');
 
     if (mode === 'real' && !realData && mockData) {
       // Move current (likely real) data into real mode and re-seed mock.
@@ -722,7 +741,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       saveToStorage(initialData, 'mock');
     }
 
-    loadDataForMode(mode);
+    await loadDataForMode(mode);
   }, [loadDataForMode]);
 
   const exportData = useCallback((): DatabaseSchema => {
@@ -731,13 +750,15 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       teamMembers,
       importHistory,
       comments,
+      customerNotes,
       snapshots,
+      historicalRevenue,
       settings: {
         lastImport: new Date().toISOString(),
         version: DB_VERSION,
       },
     };
-  }, [projects, teamMembers, importHistory, comments, snapshots]);
+  }, [projects, teamMembers, importHistory, comments, customerNotes, snapshots, historicalRevenue]);
 
   const importData = useCallback((data: DatabaseSchema): void => {
     if (role === 'Team Lead') {
@@ -748,9 +769,11 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     setTeamMembers(data.teamMembers);
     setImportHistory(data.importHistory);
     setComments(data.comments ?? {});
+    // customerNotes werden bewusst NICHT durch Import überschrieben
     setSnapshots(data.snapshots ?? []);
-    saveToStorage(data, dataMode);
-  }, [role, dataMode]);
+    setHistoricalRevenue(data.historicalRevenue ?? []);
+    saveToStorage({ ...data, customerNotes }, dataMode);
+  }, [role, dataMode, customerNotes]);
 
   // -------------------------------------------------------------------------
   // CONTEXT VALUE
@@ -773,6 +796,14 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       setHistoryYearState(null);
     }
   }, []);
+
+  const importHistoricalRevenue = useCallback((rows: HistoricalRevenueRow[]): void => {
+    if (role === 'Team Lead') {
+      console.warn('Viewer role cannot import historical data');
+      return;
+    }
+    setHistoricalRevenue(rows);
+  }, [role]);
 
   const clearHistoryView = useCallback(() => {
     setHistoryYearState(null);
@@ -867,9 +898,10 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
   const riskJobnummerSet = useMemo(() => {
     const risky = new Set<string>();
     const statusRank: Record<Project['status'], number> = {
-      Sicher: 3,
-      Wahrscheinlich: 2,
-      Fraglich: 1,
+      Sicher: 4,
+      Wahrscheinlich: 3,
+      Fraglich: 2,
+      Kundenpotenzial: 1,
     };
 
     importHistory.forEach((entry) => {
@@ -925,6 +957,25 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     }));
   }, [role]);
 
+  const addCustomerNote = useCallback((customerName: string, text: string) => {
+    if (role === 'Team Lead') {
+      console.warn('Viewer role cannot add customer notes');
+      return;
+    }
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const newNote: CustomerNote = {
+      id: generateId('cn'),
+      text: trimmed,
+      author: 'Current User',
+      timestamp: new Date().toISOString(),
+    };
+    setCustomerNotes((prev) => ({
+      ...prev,
+      [customerName]: [newNote, ...(prev[customerName] ?? [])],
+    }));
+  }, [role]);
+
   const value: DataContextType = {
     // State
     projects,
@@ -951,6 +1002,14 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
 
     // Comments
     addComment,
+
+    // Customer Notes
+    customerNotes,
+    addCustomerNote,
+
+    // Historical Revenue
+    historicalRevenue,
+    importHistoricalRevenue,
 
     // Project CRUD
     addProject,
@@ -998,4 +1057,3 @@ export const useData = (): DataContextType => {
 // ============================================================================
 
 export type { DatabaseSchema, DataContextType };
-export { STORAGE_KEY };

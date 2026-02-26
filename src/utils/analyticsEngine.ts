@@ -5,12 +5,14 @@ const STATUS_WEIGHT: Record<Project['status'], number> = {
   Sicher: 1,
   Wahrscheinlich: 0.7,
   Fraglich: 0.3,
+  Kundenpotenzial: 0.1,
 };
 
 const STATUS_PROBABILITY: Record<Project['status'], number> = {
   Sicher: 1,
   Wahrscheinlich: 0.7,
   Fraglich: 0.3,
+  Kundenpotenzial: 0.1,
 };
 
 const hashString = (value: string): number => {
@@ -589,4 +591,241 @@ export const calculateRevenueBridge = (projects: Project[]) => {
     endValue,
     steps,
   };
+};
+
+// ============================================================================
+// KUNDENERFÜLLUNGSGRAD
+// ============================================================================
+
+export type CustomerFulfillment = {
+  customerName: string;
+  totalAngebot: number;
+  totalFakturiert: number;
+  totalPrognose: number;
+  openAmount: number;
+  fulfillmentPct: number;
+  projectCount: number;
+};
+
+export const calculateCustomerFulfillment = (projects: Project[]): CustomerFulfillment[] => {
+  const grouped = new Map<string, { angebot: number; fakturiert: number; prognose: number; count: number }>();
+
+  projects.forEach((p) => {
+    const client = getClientName(p.jobname);
+    const existing = grouped.get(client) ?? { angebot: 0, fakturiert: 0, prognose: 0, count: 0 };
+    existing.angebot += p.angebot;
+    existing.fakturiert += p.ausgangsrechnungen;
+    existing.prognose += p.prognose;
+    existing.count += 1;
+    grouped.set(client, existing);
+  });
+
+  return Array.from(grouped.entries())
+    .map(([customerName, data]) => ({
+      customerName,
+      totalAngebot: data.angebot,
+      totalFakturiert: data.fakturiert,
+      totalPrognose: data.prognose,
+      openAmount: Math.max(0, data.angebot - data.fakturiert),
+      fulfillmentPct: data.angebot > 0 ? Math.min(100, (data.fakturiert / data.angebot) * 100) : 0,
+      projectCount: data.count,
+    }))
+    .sort((a, b) => b.totalAngebot - a.totalAngebot);
+};
+
+// ============================================================================
+// OFFENE ANGEBOTE - RISK ALERTS
+// ============================================================================
+
+export type OpenOfferAlert = {
+  customerName: string;
+  openAmount: number;
+  totalAngebot: number;
+  fulfillmentPct: number;
+  level: 'warning' | 'critical';
+  message: string;
+};
+
+export const getOpenOfferAlerts = (projects: Project[]): OpenOfferAlert[] => {
+  const now = new Date();
+  const currentMonth = now.getMonth(); // 0-11
+  const yearProgress = (currentMonth + 1) / 12; // wie weit im Jahr wir sind (0.08 - 1.0)
+
+  const fulfillments = calculateCustomerFulfillment(projects);
+  const alerts: OpenOfferAlert[] = [];
+
+  fulfillments.forEach((cf) => {
+    if (cf.totalAngebot < 10000) return; // Kleine Angebote ignorieren
+
+    const openPct = 100 - cf.fulfillmentPct;
+    const formatter = new Intl.NumberFormat('de-DE', {
+      style: 'currency', currency: 'EUR', maximumFractionDigits: 0,
+    });
+
+    // Critical: Wir sind in Q4 (>75% des Jahres) und noch >50% offen
+    if (yearProgress > 0.75 && openPct > 50) {
+      alerts.push({
+        customerName: cf.customerName,
+        openAmount: cf.openAmount,
+        totalAngebot: cf.totalAngebot,
+        fulfillmentPct: cf.fulfillmentPct,
+        level: 'critical',
+        message: `Noch ${formatter.format(cf.openAmount)} offen (${Math.round(openPct)}%) – Q4 und kaum fakturiert`,
+      });
+      return;
+    }
+
+    // Warning: Wir sind nach H1 (>50% des Jahres) und noch >60% offen
+    if (yearProgress > 0.5 && openPct > 60) {
+      alerts.push({
+        customerName: cf.customerName,
+        openAmount: cf.openAmount,
+        totalAngebot: cf.totalAngebot,
+        fulfillmentPct: cf.fulfillmentPct,
+        level: 'warning',
+        message: `Noch ${formatter.format(cf.openAmount)} offen (${Math.round(openPct)}%) – Angebotspotenzial prüfen`,
+      });
+      return;
+    }
+
+    // Warning: Hoher offener Betrag absolut (>100k offen)
+    if (cf.openAmount > 100000 && openPct > 40) {
+      alerts.push({
+        customerName: cf.customerName,
+        openAmount: cf.openAmount,
+        totalAngebot: cf.totalAngebot,
+        fulfillmentPct: cf.fulfillmentPct,
+        level: 'warning',
+        message: `${formatter.format(cf.openAmount)} noch offen – hohes offenes Volumen`,
+      });
+    }
+  });
+
+  return alerts.sort((a, b) => {
+    if (a.level === 'critical' && b.level !== 'critical') return -1;
+    if (a.level !== 'critical' && b.level === 'critical') return 1;
+    return b.openAmount - a.openAmount;
+  });
+};
+
+// ============================================================================
+// HISTORISCHE ABRECHNUNGSMUSTER
+// ============================================================================
+
+import { historicalRevenueData, type HistoricalRevenueEntry } from '@/data/mockData';
+
+const MONTH_KEYS_HIST: (keyof HistoricalRevenueEntry['monthly'])[] = [
+  'jan', 'feb', 'mar', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dez',
+];
+
+export type CustomerBillingPattern = {
+  customerName: string;
+  /** Normalisierte Verteilung (0-1) pro Monat, Summe = 1 */
+  normalizedDistribution: number[];
+  /** Durchschnittlicher Jahresumsatz */
+  avgYearlyRevenue: number;
+  /** Verfügbare Jahre */
+  years: number[];
+  /** Jahresweise Rohdaten */
+  yearlyData: { year: number; monthly: number[] }[];
+  /** Peak-Monat (0-11) */
+  peakMonth: number;
+  /** Beschreibung des Musters */
+  patternDescription: string;
+};
+
+export const getCustomerBillingPatterns = (): CustomerBillingPattern[] => {
+  const grouped = new Map<string, HistoricalRevenueEntry[]>();
+  historicalRevenueData.forEach((entry) => {
+    const existing = grouped.get(entry.customerName) ?? [];
+    existing.push(entry);
+    grouped.set(entry.customerName, existing);
+  });
+
+  return Array.from(grouped.entries()).map(([customerName, entries]) => {
+    const years = entries.map((e) => e.year).sort();
+    const yearlyData = entries.map((e) => ({
+      year: e.year,
+      monthly: MONTH_KEYS_HIST.map((k) => e.monthly[k]),
+    }));
+
+    // Durchschnitt pro Monat über alle Jahre
+    const avgMonthly = MONTH_KEYS_HIST.map((_, idx) => {
+      const values = yearlyData.map((yd) => yd.monthly[idx]);
+      return values.reduce((sum, v) => sum + v, 0) / values.length;
+    });
+
+    const totalAvg = avgMonthly.reduce((sum, v) => sum + v, 0);
+    const normalizedDistribution = totalAvg > 0
+      ? avgMonthly.map((v) => v / totalAvg)
+      : avgMonthly.map(() => 1 / 12);
+
+    const peakMonth = avgMonthly.indexOf(Math.max(...avgMonthly));
+    const peakPct = Math.round(normalizedDistribution[peakMonth] * 100);
+
+    const monthNames = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+
+    // Beschreibung ableiten
+    const h1Share = normalizedDistribution.slice(0, 6).reduce((s, v) => s + v, 0);
+    let patternDescription: string;
+    if (h1Share > 0.65) {
+      patternDescription = `H1-lastig, Peak in ${monthNames[peakMonth]} (${peakPct}%)`;
+    } else if (h1Share < 0.35) {
+      patternDescription = `H2-lastig, Peak in ${monthNames[peakMonth]} (${peakPct}%)`;
+    } else {
+      patternDescription = `Ausgeglichen, Peak in ${monthNames[peakMonth]} (${peakPct}%)`;
+    }
+
+    return {
+      customerName,
+      normalizedDistribution,
+      avgYearlyRevenue: totalAvg,
+      years,
+      yearlyData,
+      peakMonth,
+      patternDescription,
+    };
+  });
+};
+
+export type ForecastWithHistoricalOverlay = {
+  month: string;
+  forecast: number;
+  historicalAvg: number;
+  historicalScaled: number;
+  year2023: number;
+  year2024: number;
+  year2025: number;
+};
+
+export const getHistoricalOverlayData = (
+  customerName: string,
+  currentForecastTotal: number,
+): ForecastWithHistoricalOverlay[] => {
+  const patterns = getCustomerBillingPatterns();
+  const pattern = patterns.find((p) => p.customerName === customerName);
+  const monthNames = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+
+  if (!pattern) {
+    return monthNames.map((m) => ({
+      month: m, forecast: currentForecastTotal / 12,
+      historicalAvg: 0, historicalScaled: 0, year2023: 0, year2024: 0, year2025: 0,
+    }));
+  }
+
+  return monthNames.map((month, idx) => {
+    const y2023 = pattern.yearlyData.find((y) => y.year === 2023)?.monthly[idx] ?? 0;
+    const y2024 = pattern.yearlyData.find((y) => y.year === 2024)?.monthly[idx] ?? 0;
+    const y2025 = pattern.yearlyData.find((y) => y.year === 2025)?.monthly[idx] ?? 0;
+
+    return {
+      month,
+      forecast: currentForecastTotal / 12, // gleichverteilt als Baseline
+      historicalAvg: pattern.avgYearlyRevenue * pattern.normalizedDistribution[idx],
+      historicalScaled: currentForecastTotal * pattern.normalizedDistribution[idx],
+      year2023: y2023,
+      year2024: y2024,
+      year2025: y2025,
+    };
+  });
 };

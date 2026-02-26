@@ -8,7 +8,7 @@ export interface Project {
   endtermin: string;
   projektManager: string;
   controller: string;
-  status: 'Sicher' | 'Wahrscheinlich' | 'Fraglich';
+  status: 'Sicher' | 'Wahrscheinlich' | 'Fraglich' | 'Kundenpotenzial';
   prognose: number;
   angebot: number;
   aufwand: number;
@@ -186,7 +186,7 @@ export const clientHubProjects: Project[] = [
     endtermin: '2026-10-31',
     projektManager: 'Anna K.',
     controller: 'Thomas W.',
-    status: 'Fraglich',
+    status: 'Kundenpotenzial',
     prognose: 72000,
     angebot: 85000,
     aufwand: 55000,
@@ -350,7 +350,7 @@ export const teamXProjects: Project[] = [
     endtermin: '2026-11-30',
     projektManager: 'Julia F.',
     controller: 'Daniel H.',
-    status: 'Fraglich',
+    status: 'Kundenpotenzial',
     prognose: 88000,
     angebot: 100000,
     aufwand: 62000,
@@ -519,10 +519,12 @@ export const calculateTotals = (filter: ViewFilter = 'global') => {
   const totalAufwand = filteredProjects.reduce((sum, p) => sum + p.aufwand, 0);
   const totalRechnungen = filteredProjects.reduce((sum, p) => sum + p.ausgangsrechnungen, 0);
   
-  // Weighted pipeline (Sicher=100%, Wahrscheinlich=70%, Fraglich=30%)
+  // Weighted pipeline (Sicher=100%, Wahrscheinlich=70%, Fraglich=30%, Kundenpotenzial=10%)
+  const STATUS_WEIGHTS: Record<Project['status'], number> = {
+    Sicher: 1, Wahrscheinlich: 0.7, Fraglich: 0.3, Kundenpotenzial: 0.1,
+  };
   const weightedPipeline = filteredProjects.reduce((sum, p) => {
-    const weight = p.status === 'Sicher' ? 1 : p.status === 'Wahrscheinlich' ? 0.7 : 0.3;
-    return sum + (p.prognose * weight);
+    return sum + (p.prognose * (STATUS_WEIGHTS[p.status] ?? 0.1));
   }, 0);
 
   return { totalPrognose, totalAngebot, totalAufwand, totalRechnungen, weightedPipeline };
@@ -583,6 +585,57 @@ export const getControllerRevenue = (filter: ViewFilter = 'global') => {
     .sort((a, b) => b.revenue - a.revenue)
     .slice(0, 6);
 };
+
+// --- Historical Revenue Data (Mock) ---
+
+export interface HistoricalRevenueEntry {
+  customerName: string;
+  year: number;
+  monthly: {
+    jan: number; feb: number; mar: number; apr: number;
+    mai: number; jun: number; jul: number; aug: number;
+    sep: number; okt: number; nov: number; dez: number;
+  };
+}
+
+export const historicalRevenueData: HistoricalRevenueEntry[] = [
+  // BMW – Calendar Year FY, Q1/Q2 heavy
+  { customerName: 'BMW', year: 2023, monthly: { jan: 18000, feb: 22000, mar: 28000, apr: 25000, mai: 20000, jun: 18000, jul: 12000, aug: 8000, sep: 15000, okt: 18000, nov: 14000, dez: 10000 } },
+  { customerName: 'BMW', year: 2024, monthly: { jan: 20000, feb: 25000, mar: 30000, apr: 28000, mai: 22000, jun: 20000, jul: 14000, aug: 10000, sep: 16000, okt: 20000, nov: 16000, dez: 12000 } },
+  { customerName: 'BMW', year: 2025, monthly: { jan: 22000, feb: 28000, mar: 32000, apr: 30000, mai: 24000, jun: 22000, jul: 15000, aug: 11000, sep: 18000, okt: 22000, nov: 18000, dez: 13000 } },
+  // Mercedes – delayed billing, Q2/Q3 peak
+  { customerName: 'Mercedes', year: 2023, monthly: { jan: 10000, feb: 15000, mar: 20000, apr: 35000, mai: 40000, jun: 45000, jul: 30000, aug: 25000, sep: 20000, okt: 15000, nov: 10000, dez: 8000 } },
+  { customerName: 'Mercedes', year: 2024, monthly: { jan: 12000, feb: 18000, mar: 25000, apr: 38000, mai: 45000, jun: 48000, jul: 35000, aug: 28000, sep: 22000, okt: 18000, nov: 12000, dez: 10000 } },
+  { customerName: 'Mercedes', year: 2025, monthly: { jan: 14000, feb: 20000, mar: 28000, apr: 42000, mai: 48000, jun: 50000, jul: 38000, aug: 30000, sep: 24000, okt: 20000, nov: 14000, dez: 12000 } },
+  // Audi – FY April-March, Q3/Q4 heavy
+  { customerName: 'Audi', year: 2023, monthly: { jan: 5000, feb: 8000, mar: 10000, apr: 12000, mai: 15000, jun: 14000, jul: 18000, aug: 20000, sep: 25000, okt: 22000, nov: 18000, dez: 15000 } },
+  { customerName: 'Audi', year: 2024, monthly: { jan: 6000, feb: 9000, mar: 12000, apr: 14000, mai: 18000, jun: 16000, jul: 20000, aug: 24000, sep: 28000, okt: 25000, nov: 20000, dez: 18000 } },
+  { customerName: 'Audi', year: 2025, monthly: { jan: 7000, feb: 10000, mar: 14000, apr: 16000, mai: 20000, jun: 18000, jul: 22000, aug: 26000, sep: 30000, okt: 28000, nov: 22000, dez: 20000 } },
+  // Volkswagen – steady, slight Q4 peak
+  { customerName: 'Volkswagen', year: 2023, monthly: { jan: 8000, feb: 8000, mar: 9000, apr: 8000, mai: 7000, jun: 8000, jul: 7000, aug: 6000, sep: 9000, okt: 10000, nov: 11000, dez: 12000 } },
+  { customerName: 'Volkswagen', year: 2024, monthly: { jan: 9000, feb: 9000, mar: 10000, apr: 9000, mai: 8000, jun: 9000, jul: 8000, aug: 7000, sep: 10000, okt: 11000, nov: 12000, dez: 14000 } },
+  { customerName: 'Volkswagen', year: 2025, monthly: { jan: 10000, feb: 10000, mar: 11000, apr: 10000, mai: 9000, jun: 10000, jul: 9000, aug: 8000, sep: 11000, okt: 12000, nov: 13000, dez: 15000 } },
+  // Porsche – seasonal bursts around launches
+  { customerName: 'Porsche', year: 2023, monthly: { jan: 0, feb: 0, mar: 5000, apr: 15000, mai: 25000, jun: 20000, jul: 10000, aug: 5000, sep: 0, okt: 0, nov: 5000, dez: 10000 } },
+  { customerName: 'Porsche', year: 2024, monthly: { jan: 0, feb: 5000, mar: 8000, apr: 18000, mai: 28000, jun: 22000, jul: 12000, aug: 8000, sep: 5000, okt: 0, nov: 8000, dez: 12000 } },
+  { customerName: 'Porsche', year: 2025, monthly: { jan: 0, feb: 3000, mar: 10000, apr: 20000, mai: 30000, jun: 25000, jul: 15000, aug: 10000, sep: 5000, okt: 3000, nov: 10000, dez: 15000 } },
+  // Siemens – B2B, FY Oct-Sep
+  { customerName: 'Siemens', year: 2023, monthly: { jan: 12000, feb: 14000, mar: 16000, apr: 15000, mai: 14000, jun: 16000, jul: 18000, aug: 20000, sep: 25000, okt: 30000, nov: 22000, dez: 15000 } },
+  { customerName: 'Siemens', year: 2024, monthly: { jan: 14000, feb: 16000, mar: 18000, apr: 17000, mai: 16000, jun: 18000, jul: 20000, aug: 22000, sep: 28000, okt: 35000, nov: 25000, dez: 18000 } },
+  { customerName: 'Siemens', year: 2025, monthly: { jan: 16000, feb: 18000, mar: 20000, apr: 19000, mai: 18000, jun: 20000, jul: 22000, aug: 25000, sep: 30000, okt: 38000, nov: 28000, dez: 20000 } },
+  // Deutsche Bahn – public sector, year-end rush
+  { customerName: 'Deutsche', year: 2023, monthly: { jan: 5000, feb: 5000, mar: 8000, apr: 8000, mai: 10000, jun: 10000, jul: 8000, aug: 5000, sep: 12000, okt: 15000, nov: 20000, dez: 30000 } },
+  { customerName: 'Deutsche', year: 2024, monthly: { jan: 6000, feb: 6000, mar: 10000, apr: 10000, mai: 12000, jun: 12000, jul: 10000, aug: 8000, sep: 14000, okt: 18000, nov: 24000, dez: 35000 } },
+  { customerName: 'Deutsche', year: 2025, monthly: { jan: 7000, feb: 7000, mar: 12000, apr: 12000, mai: 14000, jun: 14000, jul: 12000, aug: 10000, sep: 16000, okt: 20000, nov: 28000, dez: 40000 } },
+  // BASF – steady, slight H1 emphasis
+  { customerName: 'BASF', year: 2023, monthly: { jan: 10000, feb: 12000, mar: 15000, apr: 14000, mai: 12000, jun: 10000, jul: 8000, aug: 8000, sep: 10000, okt: 10000, nov: 8000, dez: 6000 } },
+  { customerName: 'BASF', year: 2024, monthly: { jan: 12000, feb: 14000, mar: 18000, apr: 16000, mai: 14000, jun: 12000, jul: 10000, aug: 10000, sep: 12000, okt: 12000, nov: 10000, dez: 8000 } },
+  { customerName: 'BASF', year: 2025, monthly: { jan: 14000, feb: 16000, mar: 20000, apr: 18000, mai: 16000, jun: 14000, jul: 12000, aug: 12000, sep: 14000, okt: 14000, nov: 12000, dez: 10000 } },
+  // Lufthansa – seasonal campaigns, summer peak
+  { customerName: 'Lufthansa', year: 2023, monthly: { jan: 5000, feb: 8000, mar: 12000, apr: 15000, mai: 18000, jun: 20000, jul: 18000, aug: 15000, sep: 10000, okt: 8000, nov: 5000, dez: 5000 } },
+  { customerName: 'Lufthansa', year: 2024, monthly: { jan: 6000, feb: 10000, mar: 14000, apr: 18000, mai: 20000, jun: 24000, jul: 22000, aug: 18000, sep: 12000, okt: 10000, nov: 8000, dez: 6000 } },
+  { customerName: 'Lufthansa', year: 2025, monthly: { jan: 8000, feb: 12000, mar: 16000, apr: 20000, mai: 24000, jun: 28000, jul: 25000, aug: 20000, sep: 14000, okt: 12000, nov: 10000, dez: 8000 } },
+];
 
 // --- FIX START (am Ende von src/data/mockData.ts) ---
 

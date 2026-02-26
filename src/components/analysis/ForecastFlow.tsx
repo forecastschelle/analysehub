@@ -10,6 +10,7 @@ interface ForecastFlowProps {
 }
 
 const nodeColorByName = (name: string) => {
+  if (name === 'Kundenpotenzial') return '#3b82f6';
   if (name === 'Fraglich') return '#f43f5e';
   if (name === 'Wahrscheinlich') return '#f59e0b';
   if (name === 'Sicher') return '#10b981';

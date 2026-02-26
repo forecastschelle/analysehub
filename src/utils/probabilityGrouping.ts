@@ -21,6 +21,7 @@ type SankeyData = {
 };
 
 const STATUS_BUCKETS: Array<{ key: Project['status']; label: string }> = [
+  { key: 'Kundenpotenzial', label: 'Kundenpotenzial' },
   { key: 'Fraglich', label: 'Fraglich' },
   { key: 'Wahrscheinlich', label: 'Wahrscheinlich' },
   { key: 'Sicher', label: 'Sicher' },
@@ -40,8 +41,10 @@ export const parseForecastValue = (value: unknown): number => {
 
 export const normalizeStatus = (status: string): Project['status'] => {
   const normalized = status.toLowerCase();
+  if (normalized.includes('potenzial') || normalized.includes('potential')) return 'Kundenpotenzial';
   if (normalized.includes('sicher')) return 'Sicher';
   if (normalized.includes('wahrscheinlich')) return 'Wahrscheinlich';
+  if (normalized.includes('fraglich')) return 'Fraglich';
   return 'Fraglich';
 };
 

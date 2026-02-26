@@ -1,0 +1,55 @@
+name: Build Electron App
+
+on:
+  # Manually trigger from GitHub UI
+  workflow_dispatch:
+  # Auto-build on release tags (e.g. v1.0.0)
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            platform: mac
+          - os: windows-latest
+            platform: win
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Vite app
+        run: npm run build
+
+      - name: Compile Electron TypeScript
+        run: npm run electron:compile
+
+      - name: Build Electron (${{ matrix.platform }})
+        run: npx electron-builder --${{ matrix.platform }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: forecast-hub-${{ matrix.platform }}
+          path: |
+            release/*.dmg
+            release/*.exe
+            release/*.yml
+          if-no-files-found: ignore
