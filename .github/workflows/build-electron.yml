@@ -31,22 +31,23 @@ jobs:
           node-version: 22
           cache: 'npm'
 
-      # Cache Electron binaries to avoid flaky downloads
-      - name: Cache Electron binaries
+      # Cache Electron + electron-builder binaries (NSIS, winCodeSign, etc.)
+      - name: Cache Electron & builder binaries
         uses: actions/cache@v4
         with:
           path: |
             ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
             ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
             ~/.cache/electron
+            ~/.cache/electron-builder
           key: electron-${{ matrix.platform }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
             electron-${{ matrix.platform }}-
 
       - name: Install dependencies
         run: npm ci
-        env:
-          ELECTRON_CACHE: ${{ runner.os == 'macOS' && '~/Library/Caches/electron' || runner.os == 'Windows' && '~/AppData/Local/electron/Cache' || '~/.cache/electron' }}
 
       - name: Build Vite app
         run: npm run build
@@ -54,8 +55,15 @@ jobs:
       - name: Compile Electron TypeScript
         run: npm run electron:compile
 
+      # electron-builder downloads binaries at build time which can fail with EOF.
+      # Retry up to 3 times to handle transient network issues.
       - name: Build Electron (${{ matrix.platform }})
-        run: npx electron-builder --${{ matrix.platform }}
+        uses: nick-fields/retry@v3
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 10
+          command: npx electron-builder --${{ matrix.platform }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
