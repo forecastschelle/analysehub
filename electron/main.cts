@@ -62,11 +62,29 @@ function createWindow() {
     mainWindow.show();
   });
 
+  const indexPath = path.join(__dirname, '../dist/index.html');
+
   if (isDev) {
     mainWindow.loadURL('http://localhost:8080');
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+    mainWindow.loadFile(indexPath);
+
+    // Prevent any full-page navigation away from index.html (SPA)
+    mainWindow.webContents.on('will-navigate', (event, url) => {
+      // Allow hash navigation and dev tools
+      if (url.includes('#') || url.startsWith('devtools://')) return;
+      // Block and reload index.html for any other navigation
+      event.preventDefault();
+      mainWindow.loadFile(indexPath);
+    });
+
+    // Fallback: if a page fails to load, go back to index.html
+    mainWindow.webContents.on('did-fail-load', (_event, _code, _desc, url) => {
+      if (!url.startsWith('devtools://')) {
+        mainWindow.loadFile(indexPath);
+      }
+    });
   }
 }
 
