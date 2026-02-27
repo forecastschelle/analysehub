@@ -2,6 +2,8 @@
   "name": "forecast-hub",
   "private": true,
   "version": "1.0.0",
+  "description": "Forecast Hub - Umsatzprognose und Projektmanagement",
+  "author": "OSK",
   "type": "module",
   "main": "electron-dist/main.cjs",
   "scripts": {
