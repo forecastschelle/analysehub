@@ -13,7 +13,7 @@ const Teamx = () => {
   const avgCapacity = 72; // Mock capacity
 
   return (
-    <AppLayout title="Teamx" subtitle="Ressourcen und Kapazitäten">
+    <AppLayout title="team x" subtitle="Ressourcen und Kapazitäten">
       <div className="space-y-6">
         {/* KPIs */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -38,7 +38,14 @@ const Teamx = () => {
             variant="success"
           />
           <KPICard
-            title="Ø Auslastung"
+            title={
+              <span className="flex items-center gap-1.5">
+                Ø Auslastung
+                <span className="text-[10px] font-normal text-muted-foreground/70 bg-muted px-1.5 py-0.5 rounded">
+                  Beispiel
+                </span>
+              </span>
+            }
             value={`${avgCapacity}%`}
             subtitle="Team-Durchschnitt"
             icon={<Calendar className="w-5 h-5" />}

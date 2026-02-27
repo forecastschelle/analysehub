@@ -23,6 +23,23 @@ const parseGermanNumber = (val: unknown): number => {
   if (!val) return 0;
   const str = val.toString().trim();
   if (str === '' || str === '-') return 0;
+  if (str.startsWith('=')) {
+    const formulaExpr = str
+      .slice(1)
+      .replace(/\s+/g, '')
+      .replace(/\./g, '')
+      .replace(',', '.');
+    if (/^[0-9+\-*/().]+$/.test(formulaExpr)) {
+      try {
+        // Restricted to arithmetic expressions only.
+        const evaluated = Function(`"use strict"; return (${formulaExpr});`)();
+        if (typeof evaluated === 'number' && Number.isFinite(evaluated)) return evaluated;
+      } catch {
+        return 0;
+      }
+    }
+    return 0;
+  }
   // Remove thousand separators (dots), replace decimal comma
   const clean = str.replace(/\s+/g, '').replace(/€/g, '').replace(/\./g, '').replace(',', '.');
   const parsed = parseFloat(clean);
@@ -47,6 +64,7 @@ const isYearSheet = (name: string): number | null => {
 const SKIP_PATTERNS = [
   'gesamt', 'summe', 'total', 'zwischensumme', 'zusammenfassung',
   'subtotal', '---', '***', 'legende', 'hinweis',
+  'umsatzerlöse', 'kunde', 'davon intercompany', 'summen ohne nb potential',
 ];
 
 const isSkipRow = (name: string): boolean => {
@@ -59,59 +77,54 @@ const isSkipRow = (name: string): boolean => {
  * Detect if a cell has a black/very dark background (category header).
  * XLSX stores fill info in the cell's style.
  */
-const isCellBlack = (cell: XLSX.CellObject | undefined): boolean => {
-  if (!cell?.s) return false;
-  const s = cell.s as Record<string, unknown>;
-  const fill = s.fill as Record<string, unknown> | undefined;
-  if (!fill) return false;
-  const fgColor = fill.fgColor as Record<string, unknown> | undefined;
-  if (!fgColor) return false;
-  // Check RGB value
-  const rgb = (fgColor.rgb as string) ?? '';
-  if (rgb) {
-    // Parse hex — black is 000000 or very dark
-    const r = parseInt(rgb.substring(0, 2), 16);
-    const g = parseInt(rgb.substring(2, 4), 16);
-    const b = parseInt(rgb.substring(4, 6), 16);
-    if (r <= 30 && g <= 30 && b <= 30) return true;
-  }
-  // Check indexed color (index 0 is often black in default palette)
-  const indexed = fgColor.indexed as number | undefined;
-  if (indexed === 0 || indexed === 64) return true;
-  // Check theme color (theme 1 is often dark)
-  const theme = fgColor.theme as number | undefined;
-  if (theme === 1) return true;
-  return false;
+const getFillHex = (cell: XLSX.CellObject | undefined): string | undefined => {
+  if (!cell?.s) return undefined;
+  const style = cell.s as Record<string, unknown>;
+  const fill = style.fill as Record<string, unknown> | undefined;
+  const fgColor = fill?.fgColor as Record<string, unknown> | undefined;
+  const rgb = (fgColor?.rgb as string | undefined)?.trim().toUpperCase();
+  if (!rgb) return undefined;
+  if (rgb.length === 8) return rgb.slice(2); // ARGB -> RGB
+  if (rgb.length === 6) return rgb;
+  return undefined;
 };
 
 /**
  * Detect color tag from Gesamt cell for 2025 color coding
  */
 const detectColorTag = (cell: XLSX.CellObject | undefined): string | undefined => {
-  if (!cell?.s) return undefined;
-  const s = cell.s as Record<string, unknown>;
-  const fill = s.fill as Record<string, unknown> | undefined;
-  if (!fill) return undefined;
-  const fgColor = fill.fgColor as Record<string, unknown> | undefined;
-  if (!fgColor) return undefined;
+  const rgb = getFillHex(cell);
+  if (!rgb) return undefined;
 
-  const rgb = (fgColor.rgb as string) ?? '';
-  if (!rgb || rgb.length < 6) return undefined;
+  // Exact values from workbook documentation first.
+  if (rgb === '92D050') return 'green';
+  if (rgb === 'FFC000') return 'orange';
+  if (rgb === 'FFFF00') return 'yellow';
+  if (rgb === 'FF0000') return 'red';
 
   const r = parseInt(rgb.substring(0, 2), 16);
   const g = parseInt(rgb.substring(2, 4), 16);
   const b = parseInt(rgb.substring(4, 6), 16);
-
-  // Green: high green, low red/blue
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return undefined;
   if (g > 140 && r < 150 && b < 150 && g > r && g > b) return 'green';
-  // Orange: high red, medium green, low blue
   if (r > 180 && g > 100 && g < 200 && b < 100) return 'orange';
-  // Yellow: high red+green, low blue
   if (r > 200 && g > 200 && b < 100) return 'yellow';
-  // Brown: medium values
   if (r > 120 && r < 180 && g > 60 && g < 130 && b < 80) return 'brown';
 
   return undefined;
+};
+
+const CATEGORY_LABELS = new Set(['MOVE', 'LIFE', 'TECH', 'OTHERS', 'INTERCOMPANY']);
+
+const isCategoryRow = (name: string): boolean => CATEGORY_LABELS.has(name.trim().toUpperCase());
+
+const normalizeMonthlyPlaceholders = (values: number[]): number[] => {
+  const hundredCount = values.filter((v) => v === 100).length;
+  const hasMeaningfulValue = values.some((v) => Math.abs(v) >= 500);
+  if (hundredCount >= 3 && hasMeaningfulValue) {
+    return values.map((v) => (v === 100 ? 0 : v));
+  }
+  return values;
 };
 
 // ============================================================================
@@ -138,89 +151,67 @@ export const parseHistoricalRevenueFile = async (
           years.push(year);
 
           const worksheet = workbook.Sheets[sheetName];
-          const rawData = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as unknown[][];
+          const rawData = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: true }) as unknown[][];
+          const range = XLSX.utils.decode_range(worksheet['!ref'] ?? 'A1:A1');
 
-          // Find the first data row — look for month headers or just start from row 0
-          // Column A = customer, columns B-M = months 1-12, column N (or last number col) = Gesamt
-          // We need to detect the header row or just assume row 0 has headers and data starts at row 1
-
-          // Detect header row: look for a row that contains month names or numbers 1-12
+          // Expected workbook structure:
+          // - Col A customer
+          // - Col C..N months 1..12
+          // - Col O total
           let headerRowIdx = -1;
-          let monthStartCol = 1; // default: B
-          let gesamtCol = -1;
-
-          for (let i = 0; i < Math.min(5, rawData.length); i++) {
-            const row = rawData[i];
-            if (!row) continue;
-            const rowStr = row.map(c => String(c ?? '').toLowerCase().trim()).join('|');
-            // Check for month indicators
-            if (
-              rowStr.includes('januar') || rowStr.includes('jan') ||
-              rowStr.includes('monat') || /\b1\b.*\b2\b.*\b3\b/.test(rowStr) ||
-              rowStr.includes('kunde')
-            ) {
+          for (let i = 0; i < Math.min(10, rawData.length); i++) {
+            const row = rawData[i] ?? [];
+            const hasMonthRun = Array.from({ length: 12 }, (_, idx) => String(row[2 + idx] ?? '').trim() === String(idx + 1)).every(Boolean);
+            const hasCustomer = String(row[0] ?? '').toLowerCase().includes('kunde');
+            if (hasMonthRun || (hasCustomer && String(row[14] ?? '').toLowerCase().includes('gesamt'))) {
               headerRowIdx = i;
-              // Find the Gesamt column
-              for (let j = 0; j < row.length; j++) {
-                const cellStr = String(row[j] ?? '').toLowerCase().trim();
-                if (cellStr === 'gesamt' || cellStr === 'total' || cellStr === 'summe') {
-                  gesamtCol = j;
-                }
-                // Detect where months start (first numeric-looking header after col A)
-                if (j >= 1 && (cellStr === 'jan' || cellStr === 'januar' || cellStr === '1')) {
-                  monthStartCol = j;
-                }
-              }
               break;
             }
           }
-
-          // If no header found, assume data starts at row 0 or row 1
-          const dataStartRow = headerRowIdx >= 0 ? headerRowIdx + 1 : (rawData.length > 1 ? 1 : 0);
+          const dataStartRow = headerRowIdx >= 0 ? headerRowIdx + 1 : 4;
+          const monthStartCol = 2;
+          const gesamtCol = 14;
 
           let currentCategory: string | undefined;
 
-          for (let i = dataStartRow; i < rawData.length; i++) {
-            const row = rawData[i];
+          for (let i = dataStartRow; i <= range.e.r; i++) {
+            const row = rawData[i] ?? [];
             if (!row || row.length === 0) continue;
 
-            const cellA = row[0];
+            const cellARef = XLSX.utils.encode_cell({ r: i, c: 0 });
+            const cellAObj = worksheet[cellARef] as XLSX.CellObject | undefined;
+            const cellA = cellAObj?.v ?? row[0];
             const nameStr = cellA?.toString().trim() ?? '';
             if (!nameStr) continue;
 
-            // Check if this is a black category header row
-            // Try to get the cell object for color detection
-            const cellRef = XLSX.utils.encode_cell({ r: i, c: 0 });
-            const cellObj = worksheet[cellRef] as XLSX.CellObject | undefined;
-
-            if (isCellBlack(cellObj)) {
+            if (isCategoryRow(nameStr)) {
               currentCategory = nameStr;
               continue;
             }
 
-            // Skip summary rows
+            // Skip titles, headers, legend and summary rows.
             if (isSkipRow(nameStr)) continue;
 
-            // This should be a data row — extract monthly values
-            const monthly: number[] = [];
+            const monthlyRaw: number[] = [];
             for (let m = 0; m < 12; m++) {
               const colIdx = monthStartCol + m;
-              const val = colIdx < row.length ? row[colIdx] : 0;
-              monthly.push(parseGermanNumber(val));
+              const ref = XLSX.utils.encode_cell({ r: i, c: colIdx });
+              const cellObj = worksheet[ref] as XLSX.CellObject | undefined;
+              const val = cellObj?.v ?? row[colIdx];
+              monthlyRaw.push(parseGermanNumber(val));
             }
+            const monthly = normalizeMonthlyPlaceholders(monthlyRaw);
 
             const total = monthly.reduce((sum, v) => sum + v, 0);
 
-            // Skip rows with all zeros (no data)
+            // Skip pure label rows with no monthly values.
             if (total === 0 && monthly.every(v => v === 0)) continue;
 
-            // Detect color tag from Gesamt column
+            // Detect color tag from Gesamt cell (preferred), then customer cell as fallback.
             let colorTag: string | undefined;
-            if (gesamtCol >= 0) {
-              const gesamtRef = XLSX.utils.encode_cell({ r: i, c: gesamtCol });
-              const gesamtCell = worksheet[gesamtRef] as XLSX.CellObject | undefined;
-              colorTag = detectColorTag(gesamtCell);
-            }
+            const gesamtRef = XLSX.utils.encode_cell({ r: i, c: gesamtCol });
+            const gesamtCell = worksheet[gesamtRef] as XLSX.CellObject | undefined;
+            colorTag = detectColorTag(gesamtCell) ?? detectColorTag(cellAObj);
 
             allRows.push({
               customerName: nameStr,
@@ -234,6 +225,11 @@ export const parseHistoricalRevenueFile = async (
         }
 
         const uniqueCustomers = new Set(allRows.map(r => r.customerName));
+
+        if (allRows.length === 0) {
+          reject(new Error('Keine gueltigen Umsatzzeilen gefunden. Bitte Header/Monatsspalten (C-N) pruefen.'));
+          return;
+        }
 
         resolve({
           rows: allRows,

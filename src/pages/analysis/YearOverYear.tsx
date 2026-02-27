@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useData } from "@/contexts/DataContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
@@ -7,13 +7,18 @@ import { formatCurrency } from "@/data/mockData";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Lightbulb } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
 
 const YearOverYear = () => {
   const { viewFilter } = useWorkspace();
   const { getFilteredProjects, dataMode, historicalRevenue } = useData();
   const projects = useMemo(() => getFilteredProjects(viewFilter), [getFilteredProjects, viewFilter]);
-  const baseComparison = generateHistoricalComparison(projects);
+  const hasHistoryAccess = viewFilter !== "teamx";
+  const isGlobalHubOnly = viewFilter === "global";
+  const comparisonProjects = useMemo(
+    () => (isGlobalHubOnly ? projects.filter((project) => project.department === "client-hub") : projects),
+    [isGlobalHubOnly, projects],
+  );
+  const baseComparison = generateHistoricalComparison(comparisonProjects);
 
   // Compute real historical monthly totals for previous year from imported data
   const prevYearHistorical = useMemo(() => {
@@ -29,28 +34,20 @@ const YearOverYear = () => {
     return { monthly, total };
   }, [historicalRevenue]);
 
-  const hasRealHistory = prevYearHistorical !== null && prevYearHistorical.total > 0;
+  const hasRealHistory = hasHistoryAccess && prevYearHistorical !== null && prevYearHistorical.total > 0;
 
-  const [compareEnabled, setCompareEnabled] = useState(dataMode === "mock");
-  useEffect(() => {
-    if (dataMode === "mock" || hasRealHistory) {
-      setCompareEnabled(true);
-    } else {
-      setCompareEnabled(false);
-    }
-  }, [dataMode, hasRealHistory]);
-  const hasComparison = dataMode === "mock" || hasRealHistory || compareEnabled;
+  const hasComparison = hasHistoryAccess && (dataMode === "mock" || hasRealHistory);
   const comparison = hasComparison ? baseComparison : { ...baseComparison, lastYear: 0, deltaYoY: 0 };
   const takeaways = useMemo(() => {
-    if (hasComparison) return generateKeyTakeaways(projects, "growth");
+    if (hasComparison) return generateKeyTakeaways(comparisonProjects, "growth");
     const total = baseComparison.current;
     return [
       `Aktueller Forecast: ${formatCurrency(total)}`,
-      `Projekte: ${projects.length}`,
+      `Projekte: ${comparisonProjects.length}`,
       'Vorjahresvergleich deaktiviert (keine Referenzdaten)',
     ];
-  }, [baseComparison.current, hasComparison, projects.length]);
-  const revenueBridge = useMemo(() => calculateRevenueBridge(projects), [projects]);
+  }, [baseComparison.current, comparisonProjects, hasComparison]);
+  const revenueBridge = useMemo(() => calculateRevenueBridge(comparisonProjects), [comparisonProjects]);
   const currentYear = 2026;
   const prevYear = currentYear - 1;
   const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -141,6 +138,16 @@ const YearOverYear = () => {
               'Vorjahresvergleich deaktiviert (nur aktuelles Jahr).'
             )}
           </p>
+          {!hasHistoryAccess && (
+            <p className="mt-2 text-xs text-amber-600">
+              Für team x sind aktuell keine Vorjahresdaten verfügbar.
+            </p>
+          )}
+          {hasHistoryAccess && isGlobalHubOnly && (
+            <p className="mt-2 text-xs text-amber-600">
+              Im Global-Filter basieren Vorjahreswerte aktuell nur auf Client Hub Daten.
+            </p>
+          )}
         </div>
 
         <div className="rounded-xl border border-border bg-card p-6 w-full">
@@ -154,9 +161,8 @@ const YearOverYear = () => {
               </p>
             </div>
             {dataMode !== "mock" && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span>Vorjahr vergleichen</span>
-                <Switch checked={compareEnabled} onCheckedChange={setCompareEnabled} />
+              <div className="text-xs text-muted-foreground">
+                Vorjahresvergleich wird automatisch aktiviert, sobald Referenzdaten verfügbar sind.
               </div>
             )}
           </div>

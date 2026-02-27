@@ -1,4 +1,4 @@
-import { app, BrowserWindow, screen, ipcMain } from 'electron';
+import { app, BrowserWindow, screen, ipcMain, shell } from 'electron';
 import path from 'path';
 import { JsonFileStore } from './database.cjs';
 
@@ -9,7 +9,7 @@ let store: InstanceType<typeof JsonFileStore>;
 
 function initStore() {
   store = new JsonFileStore(app.getPath('userData'));
-  console.log(`[Forecast Hub] Datenverzeichnis: ${store.getDataDir()}`);
+  console.log(`[Forecast Analyse] Datenverzeichnis: ${store.getDataDir()}`);
 }
 
 // ─── IPC Handler für Datenbankoperationen ────────────────────────────────────
@@ -35,6 +35,17 @@ function registerIpcHandlers() {
 
   ipcMain.handle('db:getDataDir', () => {
     return store.getDataDir();
+  });
+
+  ipcMain.handle('db:openDataDir', async () => {
+    try {
+      const dir = store.getDataDir();
+      await shell.openPath(dir);
+      return true;
+    } catch (e) {
+      console.error('[Forecast Analyse] Failed to open data dir:', e);
+      return false;
+    }
   });
 }
 
@@ -62,29 +73,32 @@ function createWindow() {
     mainWindow.show();
   });
 
-  const indexPath = path.join(__dirname, '../dist/index.html');
+  // SPA routing: prevent navigation to file:// URLs that cause 404
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isDev) return;
+
+    const parsedUrl = new URL(url);
+    if (parsedUrl.protocol === 'file:') {
+      event.preventDefault();
+      const indexPath = path.join(__dirname, '../dist/index.html');
+      mainWindow.loadFile(indexPath);
+    }
+  });
+
+  // Fallback: if a page fails to load, redirect to index.html
+  mainWindow.webContents.on('did-fail-load', (_event, _code, _desc, url) => {
+    if (isDev) return;
+    console.log(`[Forecast Analyse] Navigation failed: ${url}, redirecting to index.html`);
+    const indexPath = path.join(__dirname, '../dist/index.html');
+    mainWindow.loadFile(indexPath);
+  });
 
   if (isDev) {
     mainWindow.loadURL('http://localhost:8080');
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
+    const indexPath = path.join(__dirname, '../dist/index.html');
     mainWindow.loadFile(indexPath);
-
-    // Prevent any full-page navigation away from index.html (SPA)
-    mainWindow.webContents.on('will-navigate', (event, url) => {
-      // Allow hash navigation and dev tools
-      if (url.includes('#') || url.startsWith('devtools://')) return;
-      // Block and reload index.html for any other navigation
-      event.preventDefault();
-      mainWindow.loadFile(indexPath);
-    });
-
-    // Fallback: if a page fails to load, go back to index.html
-    mainWindow.webContents.on('did-fail-load', (_event, _code, _desc, url) => {
-      if (!url.startsWith('devtools://')) {
-        mainWindow.loadFile(indexPath);
-      }
-    });
   }
 }
 

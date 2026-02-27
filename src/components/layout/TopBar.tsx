@@ -12,10 +12,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ImportModal } from '@/components/import/ImportModal';
-import { useWorkspace, type ViewFilter } from '@/contexts/WorkspaceContext';
+import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { useData } from '@/contexts/DataContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command as CommandListRoot, CommandEmpty, CommandGroup, CommandItem, CommandList, CommandSeparator } from '@/components/ui/command';
@@ -24,13 +23,12 @@ import { cn } from '@/lib/utils';
 interface TopBarProps {
   title: string;
   subtitle?: string;
-  showGlobalFilter?: boolean;
 }
 
-export const TopBar = ({ title, subtitle, showGlobalFilter = true }: TopBarProps) => {
+export const TopBar = ({ title, subtitle }: TopBarProps) => {
   const [importModalOpen, setImportModalOpen] = useState(false);
-  const { viewLabel, viewFilter, setViewFilter } = useWorkspace();
-  const { globalSearchQuery, setGlobalSearchQuery, clearGlobalSearch, getFilteredProjects, getFilteredTeamMembers, dataMode, switchDataMode } = useData();
+  const { viewLabel, viewFilter } = useWorkspace();
+  const { globalSearchQuery, setGlobalSearchQuery, clearGlobalSearch, getFilteredProjects, getFilteredTeamMembers } = useData();
   const { role } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -85,40 +83,6 @@ export const TopBar = ({ title, subtitle, showGlobalFilter = true }: TopBarProps
             </Badge>
           </div>
           {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
-          {showGlobalFilter && (
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="w-44">
-                <Select value={viewFilter} onValueChange={(v) => setViewFilter(v as ViewFilter)}>
-                  <SelectTrigger className="h-8 text-xs bg-white dark:bg-slate-950">
-                    <SelectValue placeholder="Filter wählen" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="global">Global (Alles)</SelectItem>
-                    <SelectItem value="client-hub">Client Hub</SelectItem>
-                  <SelectItem value="teamx">Team x</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {role === 'Global Admin' && (
-                <div className="flex items-center rounded-md border border-border bg-muted/30 p-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => switchDataMode('real')}
-                    className={`px-2 py-1 rounded ${dataMode === 'real' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                  >
-                    Echte Daten
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => switchDataMode('mock')}
-                    className={`px-2 py-1 rounded ${dataMode === 'mock' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
-                  >
-                    Mock Daten
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Right: Actions */}

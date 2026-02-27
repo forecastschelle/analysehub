@@ -1,13 +1,19 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
 
-export type UserRole = 'Global Admin' | 'Client Hub Lead' | 'Team Lead';
+export type UserRole = 'Global Admin' | 'Team Lead';
 
 interface AuthContextType {
+  isReady: boolean;
   role: UserRole;
   setRole: (role: UserRole) => void;
+  userName: string;
+  setUserName: (name: string) => void;
 }
 
-const STORAGE_KEY = 'client_manager_role';
+const STORAGE_KEY_NAME = 'forecast-hub-user-name';
+const STORAGE_KEY_ROLE = 'forecast-hub-user-role';
+
+const VALID_ROLES: UserRole[] = ['Global Admin', 'Team Lead'];
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
@@ -19,33 +25,40 @@ export const useAuth = () => {
   return context;
 };
 
-const normalizeRole = (role: string | null): UserRole | null => {
-  if (role === 'Global Admin' || role === 'Client Hub Lead' || role === 'Team Lead') {
-    return role;
-  }
-  if (role === 'Admin') return 'Global Admin';
-  if (role === 'Manager') return 'Client Hub Lead';
-  if (role === 'Viewer') return 'Team Lead';
-  return null;
-};
-
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [role, setRoleState] = useState<UserRole>('Global Admin');
+  const [userName, setUserNameState] = useState('');
+  const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    const normalized = normalizeRole(stored);
-    if (normalized) {
-      setRoleState(normalized);
+    const storedName = localStorage.getItem(STORAGE_KEY_NAME) ?? '';
+    const storedRole = localStorage.getItem(STORAGE_KEY_ROLE) as UserRole | null;
+    setUserNameState(storedName.trim());
+    if (storedRole && VALID_ROLES.includes(storedRole)) {
+      setRoleState(storedRole);
     }
+    setIsReady(true);
   }, []);
 
-  const setRole = (next: UserRole) => {
+  const setRole = useCallback((next: UserRole) => {
     setRoleState(next);
-    localStorage.setItem(STORAGE_KEY, next);
-  };
+    localStorage.setItem(STORAGE_KEY_ROLE, next);
+  }, []);
 
-  const value = useMemo(() => ({ role, setRole }), [role]);
+  const setUserName = useCallback((name: string) => {
+    const normalized = name.trim();
+    setUserNameState(normalized);
+    if (normalized) {
+      localStorage.setItem(STORAGE_KEY_NAME, normalized);
+      return;
+    }
+    localStorage.removeItem(STORAGE_KEY_NAME);
+  }, []);
+
+  const value = useMemo(
+    () => ({ isReady, role, setRole, userName, setUserName }),
+    [isReady, role, setRole, userName, setUserName],
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

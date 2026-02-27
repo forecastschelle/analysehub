@@ -1,8 +1,8 @@
-# Welcome to your Lovable project
+# Forecast Analyse
 
 ## Project info
 
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
+**Prototype**: Local-first Client Manager (React + Vite)
 
 ## How can I edit this code?
 

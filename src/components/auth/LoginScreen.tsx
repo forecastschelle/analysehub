@@ -1,35 +1,29 @@
-import { useState, useRef, type KeyboardEvent } from 'react';
+import { useMemo, useState, type KeyboardEvent } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Lock, Eye, EyeOff } from 'lucide-react';
+import { Shield, Users } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import type { UserRole } from '@/contexts/AuthContext';
 
 interface LoginScreenProps {
-  onLogin: (password: string) => Promise<boolean>;
+  onSubmit: (name: string, role: UserRole) => void;
 }
 
-export function LoginScreen({ onLogin }: LoginScreenProps) {
-  const [password, setPassword] = useState('');
+export function LoginScreen({ onSubmit }: LoginScreenProps) {
+  const [name, setName] = useState('');
+  const [role, setRole] = useState<UserRole>('Global Admin');
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [shake, setShake] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  const handleSubmit = async () => {
-    if (!password.trim()) return;
-    setLoading(true);
-    setError('');
+  const normalizedName = useMemo(() => name.trim().replace(/\s+/g, ' '), [name]);
 
-    const success = await onLogin(password);
-    if (!success) {
-      setError('Falsches Passwort');
-      setShake(true);
-      setTimeout(() => setShake(false), 500);
-      setPassword('');
-      inputRef.current?.focus();
+  const handleSubmit = () => {
+    if (normalizedName.split(' ').length < 2) {
+      setError('Bitte Vor- und Nachname eingeben.');
+      return;
     }
-    setLoading(false);
+    setError('');
+    onSubmit(normalizedName, role);
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -37,67 +31,82 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
-      <Card
-        className={`w-full max-w-sm mx-4 shadow-2xl border-slate-700 bg-slate-800/80 backdrop-blur transition-transform ${
-          shake ? 'animate-shake' : ''
-        }`}
-      >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-white">
+      <Card className="w-full max-w-sm mx-4 shadow-xl border-border bg-card">
         <CardHeader className="text-center pb-2">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-blue-600/20 border border-blue-500/30">
-            <Lock className="h-7 w-7 text-blue-400" />
+          <div className="mx-auto mb-2 flex items-center justify-center">
+            <img
+              src="/assets/osk-logo.svg"
+              alt="OSK Logo"
+              className="h-14 w-auto object-contain"
+            />
           </div>
-          <CardTitle className="text-xl text-slate-100">Forecast Hub</CardTitle>
-          <p className="text-sm text-slate-400 mt-1">Bitte Passwort eingeben</p>
+          <CardTitle className="text-base font-semibold tracking-widest uppercase text-muted-foreground mt-1">
+            Forecast Analyse
+          </CardTitle>
+          <p className="text-sm text-muted-foreground mt-2">Willkommen! Bitte registriere dich.</p>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="relative">
-            <Input
-              ref={inputRef}
-              type={showPassword ? 'text' : 'password'}
-              placeholder="Passwort"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              onKeyDown={handleKeyDown}
-              autoFocus
-              className="bg-slate-700/50 border-slate-600 text-slate-100 placeholder:text-slate-500 pr-10"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-300"
-              tabIndex={-1}
-            >
-              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
+          <Input
+            type="text"
+            placeholder="Vor- und Nachname"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={handleKeyDown}
+            autoFocus
+            className="bg-background"
+          />
+
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-muted-foreground">Rolle</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setRole('Global Admin')}
+                className={cn(
+                  'flex flex-col items-center gap-1.5 rounded-lg border p-3 text-xs font-medium transition-all',
+                  role === 'Global Admin'
+                    ? 'border-primary bg-primary/10 text-primary shadow-sm'
+                    : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                )}
+              >
+                <Shield className="w-5 h-5" />
+                Global Admin
+              </button>
+              <button
+                type="button"
+                onClick={() => setRole('Team Lead')}
+                className={cn(
+                  'flex flex-col items-center gap-1.5 rounded-lg border p-3 text-xs font-medium transition-all',
+                  role === 'Team Lead'
+                    ? 'border-primary bg-primary/10 text-primary shadow-sm'
+                    : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                )}
+              >
+                <Users className="w-5 h-5" />
+                Team Lead
+              </button>
+            </div>
+            <p className="text-[11px] text-muted-foreground/70 text-center">
+              {role === 'Team Lead'
+                ? 'Kein Import/Export, Finanzdaten der Teammitglieder ausgeblendet.'
+                : 'Voller Zugriff auf alle Funktionen.'}
+            </p>
           </div>
 
           {error && (
-            <p className="text-sm text-red-400 text-center">{error}</p>
+            <p className="text-sm text-destructive text-center">{error}</p>
           )}
 
           <Button
             onClick={handleSubmit}
-            disabled={loading || !password.trim()}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white"
+            disabled={!normalizedName}
+            className="w-full"
           >
-            {loading ? 'Prüfe...' : 'Login'}
+            Loslegen
           </Button>
         </CardContent>
       </Card>
-
-      <style>{`
-        @keyframes shake {
-          0%, 100% { transform: translateX(0); }
-          20% { transform: translateX(-8px); }
-          40% { transform: translateX(8px); }
-          60% { transform: translateX(-6px); }
-          80% { transform: translateX(6px); }
-        }
-        .animate-shake {
-          animation: shake 0.4s ease-in-out;
-        }
-      `}</style>
     </div>
   );
 }

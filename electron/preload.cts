@@ -12,5 +12,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getMode: () => ipcRenderer.invoke('db:getMode'),
     setMode: (mode: string) => ipcRenderer.invoke('db:setMode', mode),
     getDataDir: () => ipcRenderer.invoke('db:getDataDir'),
+    openDataDir: () => ipcRenderer.invoke('db:openDataDir'),
   },
 });

@@ -66,14 +66,19 @@ export const TeamMemberDetail = ({ open, onOpenChange, member, projects }: TeamM
                       : 'border-purple-500/40 bg-purple-500/10 text-purple-500',
                   )}
                 >
-                  {member.department === 'client-hub' ? 'Client Hub' : 'Team x'}
+                  {member.department === 'client-hub' ? 'Client Hub' : 'team x'}
                 </Badge>
               </DialogTitle>
             </DialogHeader>
 
             <div className="space-y-6 overflow-auto pr-1 flex-1 min-h-0">
               <div className="rounded-lg border border-border p-4">
-                <div className="text-sm font-medium text-foreground">Aktuelle Auslastung (Forecast)</div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-foreground">Aktuelle Auslastung</span>
+                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0 font-normal text-muted-foreground">
+                    Beispieldaten
+                  </Badge>
+                </div>
                 <div className="mt-2">
                   <Progress value={utilization} className="h-2" />
                   <div className="mt-1 text-xs text-muted-foreground">{utilization}% ausgelastet</div>

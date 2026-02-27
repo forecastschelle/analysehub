@@ -9,12 +9,22 @@ import { Progress } from "@/components/ui/progress";
 import { AlertTriangle } from "lucide-react";
 import { AccountMatrix } from "@/components/analysis/AccountMatrix";
 
+const CURRENT_YEAR = new Date().getFullYear();
+const PREVIOUS_YEAR = CURRENT_YEAR - 1;
+
 const ClientInsights = () => {
   const { viewFilter } = useWorkspace();
-  const { getFilteredProjects, dataMode } = useData();
+  const { getFilteredProjects, dataMode, historicalRevenue } = useData();
   const projects = useMemo(() => getFilteredProjects(viewFilter), [getFilteredProjects, viewFilter]);
-  const hasComparison = dataMode === "mock";
-  const clients = getClientPerformance(projects);
+  const hasHistoryAccess = viewFilter !== "teamx";
+  const isGlobalHubOnly = viewFilter === "global";
+  const comparisonProjects = useMemo(
+    () => (isGlobalHubOnly ? projects.filter((project) => project.department === "client-hub") : projects),
+    [isGlobalHubOnly, projects],
+  );
+  const hasRealHistoricalData = historicalRevenue.length > 0;
+  const hasComparison = hasHistoryAccess && (dataMode === "mock" || hasRealHistoricalData);
+  const clients = getClientPerformance(comparisonProjects);
   const totalRevenue = clients.reduce((sum, c) => sum + c.totalRevenue, 0);
   const churnAlerts = hasComparison
     ? clients.filter((client) => {
@@ -26,10 +36,10 @@ const ClientInsights = () => {
   const [showAllClients, setShowAllClients] = useState(false);
   const selectedProjects = useMemo(() => {
     if (!selectedClient) return [];
-    return projects
+    return comparisonProjects
       .filter((project) => getClientName(project.jobname) === selectedClient)
       .sort((a, b) => b.prognose - a.prognose);
-  }, [projects, selectedClient]);
+  }, [comparisonProjects, selectedClient]);
   const selectedTotal = selectedProjects.reduce((sum, p) => sum + p.prognose, 0);
 
   return (
@@ -48,15 +58,23 @@ const ClientInsights = () => {
                   <span className="font-semibold text-rose-700">
                     {churnAlerts.map((c) => c.clientName).join(", ")}
                   </span>
-                  . Forecast 2024 liegt &lt; 50% vom simulierten Vorjahr.
+                  . Forecast {CURRENT_YEAR} liegt &lt; 50% vom Vorjahr.
                 </p>
               ) : (
                 <p>Keine Kunden unter der 50%-Schwelle.</p>
               )}
-              <p className="mt-2 text-xs text-rose-600/80">Hinweis: Simulierter Vorjahreswert (Referenz).</p>
+              <p className="mt-2 text-xs text-rose-600/80">
+                {hasRealHistoricalData ? `Hinweis: Vorjahreswerte aus importierten Daten.` : `Hinweis: Simulierter Vorjahreswert (Mock-Daten).`}
+              </p>
             </>
           ) : (
             <p>Vorjahresvergleich ist für echte Daten aktuell nicht verfügbar.</p>
+          )}
+          {!hasHistoryAccess && (
+            <p className="mt-2 text-xs text-amber-700">Für team x sind aktuell keine Vorjahresdaten verfügbar.</p>
+          )}
+          {hasHistoryAccess && isGlobalHubOnly && (
+            <p className="mt-2 text-xs text-amber-700">Im Global-Filter basieren Vorjahreswerte aktuell nur auf Client Hub Daten.</p>
           )}
         </CardContent>
       </Card>
@@ -65,7 +83,7 @@ const ClientInsights = () => {
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-semibold text-foreground">Kunden-Ranking</h3>
           <span className="text-xs text-muted-foreground">
-            {hasComparison ? "Simulierter Vorjahreswert" : "Kein Vorjahresvergleich"}
+            {hasComparison ? (hasRealHistoricalData ? `Historische Daten ${PREVIOUS_YEAR}` : "Simulierter Vorjahreswert") : "Kein Vorjahresvergleich"}
           </span>
         </div>
         <div className="w-full overflow-x-auto">
@@ -73,8 +91,8 @@ const ClientInsights = () => {
             <thead>
               <tr className="text-left text-xs text-muted-foreground border-b border-border">
                 <th className="py-2">Kunde</th>
-                <th className="py-2">Umsatz 2023 (Ref)</th>
-                <th className="py-2">Forecast 2024</th>
+                <th className="py-2">Umsatz {PREVIOUS_YEAR} (Ref)</th>
+                <th className="py-2">Forecast {CURRENT_YEAR}</th>
                 <th className="py-2">Delta</th>
                 <th className="py-2">Share of Wallet</th>
               </tr>

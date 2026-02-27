@@ -1,8 +1,8 @@
 {
-  "name": "forecast-hub",
+  "name": "osk-client-manager",
   "private": true,
   "version": "1.0.0",
-  "description": "Forecast Hub - Umsatzprognose und Projektmanagement",
+  "description": "Forecast Analyse - Umsatzprognose und Projektmanagement",
   "author": "OSK",
   "type": "module",
   "main": "electron-dist/main.cjs",
@@ -50,6 +50,7 @@
     "@radix-ui/react-toggle-group": "^1.1.10",
     "@radix-ui/react-tooltip": "^1.2.7",
     "@tanstack/react-query": "^5.83.0",
+    "@tanstack/react-virtual": "^3.13.18",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -95,7 +96,6 @@
     "jsdom": "^20.0.3",
     "lovable-tagger": "^1.1.13",
     "postcss": "^8.5.6",
-    "sharp": "^0.34.5",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.38.0",
@@ -105,7 +105,7 @@
   },
   "build": {
     "appId": "com.forecast-hub.app",
-    "productName": "Forecast Hub",
+    "productName": "Forecast Analyse",
     "directories": {
       "output": "release",
       "buildResources": "build"

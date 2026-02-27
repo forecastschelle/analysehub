@@ -198,7 +198,7 @@ const DataHistory = () => {
                     <span className="text-xs text-muted-foreground">{formatDateTime(upload.date)}</span>
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    Jahr {upload.year} · {upload.source === 'client-hub' ? 'Client Hub' : 'Team x'}
+                    Jahr {upload.year} · {upload.source === 'client-hub' ? 'Client Hub' : 'team x'}
                   </div>
                 </button>
               ))}
@@ -250,7 +250,7 @@ const DataHistory = () => {
                           {entry.source === 'client-hub' ? (
                             <><Building2 className="w-3 h-3 mr-1" /> Client Hub</>
                           ) : (
-                            <><Layers className="w-3 h-3 mr-1" /> Team x</>
+                            <><Layers className="w-3 h-3 mr-1" /> team x</>
                           )}
                         </Badge>
                       </div>
@@ -325,7 +325,7 @@ const DataHistory = () => {
                     </div>
                   </div>
                   <Badge variant={selectedImport.source === 'client-hub' ? 'default' : 'secondary'}>
-                    {selectedImport.source === 'client-hub' ? 'Client Hub' : 'Team x'}
+                    {selectedImport.source === 'client-hub' ? 'Client Hub' : 'team x'}
                   </Badge>
                 </div>
 

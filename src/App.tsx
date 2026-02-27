@@ -7,17 +7,16 @@ import Team from "./pages/Team";
 import DataHistory from "./pages/DataHistory";
 import Settings from "./pages/Settings";
 import NotFound from "./pages/NotFound";
-import Chat from "./pages/Chat";
 import YearOverYear from "./pages/analysis/YearOverYear";
 import RiskRadar from "./pages/analysis/RiskRadar";
 import ClientInsights from "./pages/analysis/ClientInsights";
 import ScenarioSimulator from "./pages/analysis/ScenarioSimulator";
 import { DashboardLayout } from "./components/layout/DashboardLayout";
 import { LoginScreen } from "./components/auth/LoginScreen";
-import { useAuth } from "./hooks/useAuth";
+import { useAuth } from "./contexts/AuthContext";
 
 const App = () => {
-  const { isAuthenticated, isReady, login } = useAuth();
+  const { isReady, userName, setUserName, setRole } = useAuth();
 
   if (!isReady) {
     return (
@@ -27,8 +26,8 @@ const App = () => {
     );
   }
 
-  if (!isAuthenticated) {
-    return <LoginScreen onLogin={login} />;
+  if (!userName) {
+    return <LoginScreen onSubmit={(name, role) => { setUserName(name); setRole(role); }} />;
   }
 
   return (
@@ -48,7 +47,6 @@ const App = () => {
         <Route path="/team" element={<Team />} />
         <Route path="/data-history" element={<DataHistory />} />
         <Route path="/settings" element={<Settings />} />
-        <Route path="/chat" element={<Chat />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </>

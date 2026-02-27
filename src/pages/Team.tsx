@@ -1,21 +1,19 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Users, TrendingUp, Calendar, Briefcase, Globe, Building2, Layers, Search, X } from 'lucide-react';
+import { Users, TrendingUp, Calendar, Briefcase, Search, X } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { formatCurrency } from '@/data/mockData';
-import { useWorkspace, type ViewFilter } from '@/contexts/WorkspaceContext';
+import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { useData } from '@/contexts/DataContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import type { TeamMember } from '@/data/mockData';
 import { TeamMemberDetail } from '@/components/team/TeamMemberDetail';
 
 const Team = () => {
-  const { viewFilter, setViewFilter, viewLabel } = useWorkspace();
+  const { viewFilter, viewLabel } = useWorkspace();
   const { getFilteredTeamMembers, getFilteredProjects } = useData();
   const { role } = useAuth();
   const [teamSearchQuery, setTeamSearchQuery] = useState('');
@@ -48,39 +46,7 @@ const Team = () => {
   return (
     <AppLayout title="Team" subtitle={`Ressourcenübersicht ${viewLabel}`}>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center gap-3 md:justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground">Ansicht:</span>
-            <div className="w-48">
-              <Select value={viewFilter} onValueChange={(v) => setViewFilter(v as ViewFilter)}>
-                <SelectTrigger className="h-9">
-                  <SelectValue placeholder="Filter wählen" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="global">
-                    <span className="inline-flex items-center gap-2">
-                      <Globe className="w-4 h-4 text-success" />
-                      Alle
-                    </span>
-                  </SelectItem>
-                  <SelectItem value="client-hub">
-                    <span className="inline-flex items-center gap-2">
-                      <Building2 className="w-4 h-4 text-primary" />
-                      Client Hub
-                    </span>
-                  </SelectItem>
-                  <SelectItem value="teamx">
-                    <span className="inline-flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-purple-500" />
-                      Team x
-                    </span>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {/* Team Search (extra inside Team view) */}
+        <div className="flex flex-wrap items-center gap-3 md:justify-end">
           <div className="relative w-full md:w-80">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
@@ -201,6 +167,7 @@ const Team = () => {
               ? 'grid-cols-[minmax(200px,1fr)_140px_140px_140px_140px]'
               : 'grid-cols-[minmax(200px,1fr)_140px_140px_140px]'} bg-muted/40 text-xs font-medium text-muted-foreground px-4 py-2`}
           >
+          
             <div>Name</div>
             <div>Rolle</div>
             <div>Department</div>
@@ -247,7 +214,7 @@ const Team = () => {
                       ? 'border-primary/40 bg-primary/10 text-primary'
                       : 'border-purple-500/40 bg-purple-500/10 text-purple-500'}
                   >
-                    {member.department === 'client-hub' ? 'Client Hub' : 'Team x'}
+                    {member.department === 'client-hub' ? 'Client Hub' : 'team x'}
                   </Badge>
                 </div>
                 <div className="md:text-right text-sm text-foreground">{member.projectCount}</div>

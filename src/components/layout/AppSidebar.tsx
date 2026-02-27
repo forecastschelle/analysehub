@@ -11,7 +11,6 @@ import {
   Wifi,
   WifiOff,
   History,
-  MessageSquare,
   Moon,
   Sun,
   Sparkles,
@@ -19,27 +18,47 @@ import {
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { useAuth, type UserRole } from '@/contexts/AuthContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useWorkspace, type ViewFilter } from '@/contexts/WorkspaceContext';
+
+const workspaceLogos: Record<ViewFilter, { light: string; dark: string }> = {
+  global: { light: '/assets/osk-logo.svg', dark: '/assets/osk-logo-red.svg' },
+  'client-hub': { light: '/assets/hub-logo.svg', dark: '/assets/hub-logo.svg' },
+  teamx: { light: '/assets/teamx-logo-light.svg', dark: '/assets/teamx-logo-dark.svg' },
+};
+
+const workspaceLabels: Record<ViewFilter, string> = {
+  global: 'Global',
+  'client-hub': 'Hub',
+  teamx: 'team x',
+};
 
 const navItems = [
   { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
-  { icon: Sparkles, label: 'Simulator', path: '/analysis/simulator' },
+  { icon: Sparkles, label: 'Historische Muster', path: '/analysis/simulator' },
   { icon: FolderKanban, label: 'Projekte', path: '/projects' },
   { icon: Users, label: 'Team', path: '/team' },
   { icon: History, label: 'Datenhistorie', path: '/data-history' },
-  { icon: MessageSquare, label: 'Chat', path: '/chat' },
   { icon: Settings, label: 'Einstellungen', path: '/settings' },
 ];
 
 export const AppSidebar = () => {
   const { theme, toggleTheme } = useTheme();
-  const { role, setRole } = useAuth();
+  const { role, userName } = useAuth();
+  const { viewFilter, setViewFilter } = useWorkspace();
   const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
-  const isOnline = true; // Mock status
+  const isOnline = true;
+  const initials = userName
+    .split(' ')
+    .map((part) => part[0] ?? '')
+    .join('')
+    .toUpperCase()
+    .slice(0, 2) || 'U';
+
+  const currentLogo = workspaceLogos[viewFilter][theme === 'dark' ? 'dark' : 'light'];
 
   return (
     <motion.aside
@@ -48,21 +67,52 @@ export const AppSidebar = () => {
       transition={{ duration: 0.2, ease: 'easeInOut' }}
       className="flex flex-col h-screen bg-background border-r border-border"
     >
-      {/* Logo */}
-      <div className="flex items-center h-16 px-4 border-b border-border">
-        <div className="flex items-center gap-3 overflow-hidden">
-          <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-gradient-to-br from-primary to-info flex items-center justify-center">
-            <span className="text-primary-foreground font-bold text-sm">CM</span>
-          </div>
+      {/* Logo & Workspace Switcher */}
+      <div className={cn('px-4 border-b border-border', collapsed ? 'h-20' : 'py-5')}>
+        <div className={cn(collapsed ? 'h-full flex items-center justify-center' : 'flex flex-col items-center gap-3')}>
+          <motion.img
+            key={currentLogo}
+            initial={{ opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.2 }}
+            src={currentLogo}
+            alt={`${workspaceLabels[viewFilter]} Logo`}
+            className={cn(
+              'object-contain flex-shrink-0',
+              collapsed ? 'h-10 w-10' : 'h-12 w-auto max-w-[140px]'
+            )}
+          />
           {!collapsed && (
-            <motion.span
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="font-semibold text-foreground whitespace-nowrap"
-            >
-              ClientManager
-            </motion.span>
+            <>
+              <motion.p
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="text-[11px] uppercase tracking-[0.18em] font-medium text-muted-foreground"
+              >
+                Forecast Analyse
+              </motion.p>
+
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="w-full flex rounded-lg border border-border bg-muted/30 p-0.5"
+              >
+                {(['global', 'client-hub', 'teamx'] as ViewFilter[]).map((filter) => (
+                  <button
+                    key={filter}
+                    onClick={() => setViewFilter(filter)}
+                    className={cn(
+                      'flex-1 px-2 py-1.5 text-xs font-medium rounded-md transition-all',
+                      viewFilter === filter
+                        ? 'bg-card text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    {workspaceLabels[filter]}
+                  </button>
+                ))}
+              </motion.div>
+            </>
           )}
         </div>
       </div>
@@ -140,32 +190,16 @@ export const AppSidebar = () => {
         >
           <Avatar className="w-8 h-8 flex-shrink-0">
             <AvatarFallback className="bg-primary/20 text-primary text-xs font-medium">
-              PM
+              {initials}
             </AvatarFallback>
           </Avatar>
           {!collapsed && (
             <div className="overflow-hidden">
-              <p className="text-sm font-medium text-foreground truncate">Peter M.</p>
+              <p className="text-sm font-medium text-foreground truncate">{userName}</p>
             <p className="text-xs text-muted-foreground truncate">{role}</p>
             </div>
           )}
         </div>
-
-        {!collapsed && (
-          <div className="px-2">
-            <p className="text-xs text-muted-foreground mb-1">Rolle simulieren</p>
-            <Select value={role} onValueChange={(value) => setRole(value as UserRole)}>
-              <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder="Rolle wählen" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="Global Admin">Global Admin</SelectItem>
-                <SelectItem value="Client Hub Lead">Client Hub Lead</SelectItem>
-                <SelectItem value="Team Lead">Team Lead</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        )}
 
         {!collapsed && (
           <div className="px-2">

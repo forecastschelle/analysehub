@@ -29,7 +29,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     ? 'Global Overview' 
     : viewFilter === 'client-hub' 
       ? 'Client Hub' 
-    : 'Team x';
+    : 'team x';
 
   return (
     <WorkspaceContext.Provider value={{ viewFilter, setViewFilter, viewLabel }}>

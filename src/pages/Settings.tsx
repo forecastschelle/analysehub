@@ -1,15 +1,19 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Settings as SettingsIcon, Database, Shield, Bell, Palette, Globe, HardDrive, Download, Upload, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Settings as SettingsIcon, Database, Shield, Bell, Palette, Globe, HardDrive, Download, Upload, CheckCircle2, AlertTriangle, Users } from 'lucide-react';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import { useData } from '@/contexts/DataContext';
 import type { DatabaseSchema } from '@/contexts/DataContext';
 import { useAuth } from '@/contexts/AuthContext';
+import type { UserRole } from '@/contexts/AuthContext';
+import { cn } from '@/lib/utils';
+import { isElectron } from '@/utils/storage';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,8 +27,9 @@ import {
 
 const Settings = () => {
   const { resetToEmptyData, resetToMockData, switchDataMode, dataMode, exportData, importData } = useData();
-  const { role } = useAuth();
+  const { role, setRole, userName, setUserName } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [profileName, setProfileName] = useState(userName);
   const [importPreview, setImportPreview] = useState<{
     data: DatabaseSchema;
     projects: number;
@@ -34,6 +39,18 @@ const Settings = () => {
   } | null>(null);
   const [importSuccess, setImportSuccess] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [dataDir, setDataDir] = useState<string | null>(null);
+
+  const isElectronApp = useMemo(() => isElectron(), []);
+
+  useEffect(() => {
+    setProfileName(userName);
+  }, [userName]);
+
+  useEffect(() => {
+    if (!isElectronApp) return;
+    window.electronAPI?.db.getDataDir().then((dir) => setDataDir(dir)).catch(() => setDataDir(null));
+  }, [isElectronApp]);
 
   const handleExport = () => {
     const data = exportData();
@@ -43,7 +60,7 @@ const Settings = () => {
     const date = new Date().toISOString().slice(0, 10);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `forecast-hub-backup-${date}.json`;
+    a.download = `forecast-analyse-backup-${date}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -91,6 +108,19 @@ const Settings = () => {
     setImportPreview(null);
     setImportSuccess(true);
     setTimeout(() => setImportSuccess(false), 4000);
+  };
+
+  const openDataFolder = async () => {
+    if (!isElectronApp) return;
+    try {
+      await window.electronAPI?.db.openDataDir?.();
+    } catch {
+      // ignore
+    }
+  };
+
+  const saveProfile = () => {
+    setUserName(profileName);
   };
 
   const settingSections = [
@@ -146,11 +176,11 @@ const Settings = () => {
               <HardDrive className="w-6 h-6 text-primary-foreground" />
             </div>
             <div>
-              <h3 className="font-semibold text-foreground">ClientManager AI</h3>
+              <h3 className="font-semibold text-foreground">Forecast Analyse</h3>
               <p className="text-sm text-muted-foreground">Version 1.0.0 · Local-First Desktop</p>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-4 p-4 rounded-lg bg-muted/50">
+          <div className="grid grid-cols-2 gap-4 p-4 rounded-lg bg-muted/50">
             <div className="text-center">
               <p className="text-xs text-muted-foreground mb-1">Modus</p>
               <Badge variant="secondary" className="bg-success/20 text-success border-success/30">
@@ -158,12 +188,61 @@ const Settings = () => {
               </Badge>
             </div>
             <div className="text-center">
-              <p className="text-xs text-muted-foreground mb-1">KI-Engine</p>
-              <Badge variant="secondary">Ollama</Badge>
-            </div>
-            <div className="text-center">
               <p className="text-xs text-muted-foreground mb-1">Speicher</p>
-              <Badge variant="secondary">1.2 GB</Badge>
+              <Badge variant="secondary">localStorage</Badge>
+            </div>
+          </div>
+        </motion.div>
+
+        {/* Profil */}
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.03 }}
+          className="rounded-xl border border-border bg-card p-6"
+        >
+          <div className="space-y-4">
+            <div>
+              <h3 className="font-medium text-foreground">Profil</h3>
+              <p className="text-sm text-muted-foreground">Name und Rolle für die App.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Input
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                placeholder="Vor- und Nachname"
+              />
+              <Button onClick={saveProfile} disabled={profileName.trim().length < 3}>
+                Speichern
+              </Button>
+            </div>
+            <Separator />
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-foreground">Rolle (Demo)</p>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { value: 'Global Admin' as UserRole, icon: Shield, desc: 'Voller Zugriff' },
+                  { value: 'Team Lead' as UserRole, icon: Users, desc: 'Kein Import/Export, Finanzdaten ausgeblendet' },
+                ]).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setRole(opt.value)}
+                    className={cn(
+                      'flex items-center gap-3 rounded-lg border p-3 text-left text-sm transition-all',
+                      role === opt.value
+                        ? 'border-primary bg-primary/10 text-primary shadow-sm'
+                        : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                    )}
+                  >
+                    <opt.icon className="w-5 h-5 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-medium text-sm">{opt.value}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">{opt.desc}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </motion.div>
@@ -221,12 +300,12 @@ const Settings = () => {
           <div className="px-6 py-4 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <Label className="text-foreground">Export</Label>
-                <p className="text-sm text-muted-foreground">Alle Daten als JSON-Datei herunterladen</p>
+                <Label className="text-foreground">Vollständiges Backup</Label>
+                <p className="text-sm text-muted-foreground">Alle Daten inkl. Notizen und Kommentare als JSON</p>
               </div>
               <Button variant="outline" className="gap-2" onClick={handleExport}>
                 <Download className="w-4 h-4" />
-                Exportieren
+                Backup laden
               </Button>
             </div>
             <Separator />
@@ -247,6 +326,24 @@ const Settings = () => {
                 onChange={handleFileSelect}
               />
             </div>
+            {isElectronApp && (
+              <div className="rounded-lg border border-border bg-muted/20 p-3 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-foreground">Lokaler Datenordner (Electron)</p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {dataDir ?? '—'}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      Vor einem JSON-Import wird automatisch ein Backup im Datenordner angelegt.
+                    </p>
+                  </div>
+                  <Button variant="outline" size="sm" className="shrink-0" onClick={openDataFolder}>
+                    Ordner öffnen
+                  </Button>
+                </div>
+              </div>
+            )}
             {importError && (
               <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                 <AlertTriangle className="w-4 h-4 shrink-0" />

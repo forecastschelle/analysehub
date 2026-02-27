@@ -25,147 +25,107 @@ export interface ParseResult {
   };
 }
 
+// Row type in the 3-level hierarchy
+type RowType = 'group' | 'hauptjob' | 'subjob' | 'gesamtsumme' | 'empty' | 'unknown';
+
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
 
-/**
- * Parst deutsche Zahlenformate (1.000,00 -> 1000.00)
- */
 const parseGermanNumber = (val: unknown): number => {
   if (typeof val === 'number') return val;
   if (!val) return 0;
   const str = val.toString().trim();
-  // Entferne Tausender-Punkte, ersetze Dezimal-Komma
+  if (str === '' || str === '-') return 0;
   const clean = str.replace(/\./g, '').replace(',', '.');
   return parseFloat(clean) || 0;
 };
 
-/**
- * Parst deutsche Datumsformate (15.01.2026 -> 2026-01-15)
- */
 const parseGermanDate = (val: unknown): string => {
   if (!val) return '';
-  
-  // Falls es bereits ein Date-Objekt ist (xlsx mit cellDates: true)
   if (val instanceof Date) {
     return val.toISOString().split('T')[0];
   }
-  
   const str = val.toString().trim();
-  
-  // Falls bereits ISO-Format
   if (str.match(/^\d{4}-\d{2}-\d{2}/)) {
     return str.split('T')[0];
   }
-  
-  // Deutsches Format: DD.MM.YYYY
   const parts = str.split('.');
   if (parts.length === 3) {
     const [day, month, year] = parts;
     return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
   }
-  
   return str;
 };
 
-/**
- * Bereinigt Header-Namen für konsistentes Mapping
- */
-const cleanHeader = (header: unknown): string => {
-  if (!header) return '';
-  return header
-    .toString()
-    .toLowerCase()
-    .replace(/[\r\n\s\-_]/g, '')
-    .trim();
-};
-
-/**
- * Generiert eine eindeutige ID
- */
 const generateId = (): string => {
   return `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 8)}`;
 };
 
-// ============================================================================
-// COLUMN MAPPING
-// ============================================================================
-
-// Mapping von deutschen Excel-Headern zu unseren Projekt-Feldern
-const HEADER_MAP: Record<string, keyof Project | 'monthly'> = {
-  'jobnummer': 'jobnummer',
-  'jobname': 'jobname',
-  'starttermin': 'starttermin',
-  'endtermin': 'endtermin',
-  'prognose': 'prognose',
-  'umsatzwahrscheinlichkeit': 'status',
-  'angebot': 'angebot',
-  'aufwand': 'aufwand',
-  'ausgangsrechnungen': 'ausgangsrechnungen',
-  'projektmanager1': 'projektManager',
-  'projektmanager': 'projektManager',
-  'controller1': 'controller',
-  'controller': 'controller',
+/**
+ * Determines the row type based on jobnummer format.
+ * 
+ * According to the documentation:
+ * - Group rows: Column A contains group name (not a jobnummer format)
+ * - Main jobs (Hauptjob): Jobnummer ends with "-00"
+ * - Sub-jobs: Jobnummer ends with other number (e.g., "-09", "-99")
+ * - Gesamtsumme: Row contains "Gesamtsumme"
+ */
+const detectRowType = (jobnummer: string | undefined | null, jobname: string | undefined | null): RowType => {
+  if (!jobnummer && !jobname) return 'empty';
+  
+  const jobnummerStr = (jobnummer ?? '').toString().trim();
+  const jobnameStr = (jobname ?? '').toString().trim();
+  
+  // Empty jobnummer cell
+  if (!jobnummerStr) return 'empty';
+  
+  // Check for Gesamtsumme
+  if (jobnummerStr.toLowerCase().includes('gesamtsumme') || 
+      jobnummerStr.toLowerCase().includes('gesamt') ||
+      jobnameStr.toLowerCase().includes('gesamtsumme')) {
+    return 'gesamtsumme';
+  }
+  
+  // Check if it matches jobnummer pattern: {number}-{number}-{number}
+  // Examples: "13830-1-00", "13830-1-09", "2157-3-00"
+  const jobnummerPattern = /^\d+-\d+-(\d+)$/;
+  const match = jobnummerStr.match(jobnummerPattern);
+  
+  if (match) {
+    const suffix = match[1];
+    if (suffix === '00') {
+      return 'hauptjob';
+    }
+    return 'subjob';
+  }
+  
+  // If it doesn't match jobnummer pattern, it's likely a group row
+  // Group rows have text like "Ohne Ebene", "Unit OSK Life", etc.
+  return 'group';
 };
 
-// Deutsche Monatsnamen zu Monatsnummern
-const MONTH_MAP: Record<string, keyof Project['monthly']> = {
-  'jan': 'jan',
-  'januar': 'jan',
-  'feb': 'feb',
-  'februar': 'feb',
-  'mär': 'mar',
-  'mrz': 'mar',
-  'märz': 'mar',
-  'mar': 'mar',
-  'apr': 'apr',
-  'april': 'apr',
-  'mai': 'mai',
-  'may': 'mai',
-  'jun': 'jun',
-  'juni': 'jun',
-  'jul': 'jul',
-  'juli': 'jul',
-  'aug': 'aug',
-  'august': 'aug',
-  'sep': 'sep',
-  'september': 'sep',
-  'okt': 'okt',
-  'oct': 'okt',
-  'oktober': 'okt',
-  'nov': 'nov',
-  'november': 'nov',
-  'dez': 'dez',
-  'dec': 'dez',
-  'dezember': 'dez',
-};
-
-// Status-Mapping von Umsatzwahrscheinlichkeit
+// Status mapping
 const STATUS_MAP: Record<string, Project['status']> = {
   'sicher': 'Sicher',
-  '100%': 'Sicher',
-  '100': 'Sicher',
-  'beauftragt': 'Sicher',
   'wahrscheinlich': 'Wahrscheinlich',
-  'angeboten': 'Wahrscheinlich',
-  '70%': 'Wahrscheinlich',
-  '75%': 'Wahrscheinlich',
   'fraglich': 'Fraglich',
-  'unwahrscheinlich': 'Fraglich',
-  '30%': 'Fraglich',
-  'potenzial': 'Kundenpotenzial',
+  'geplantes kundenpotenzial': 'Kundenpotenzial',
   'kundenpotenzial': 'Kundenpotenzial',
-  'geplant': 'Kundenpotenzial',
-  '10%': 'Kundenpotenzial',
+  'potenzial': 'Kundenpotenzial',
 };
 
-/**
- * Mappt Umsatzwahrscheinlichkeit auf Status
- */
 const mapStatus = (value: unknown): Project['status'] => {
-  if (!value) return 'Fraglich';
-  const normalized = value.toString().toLowerCase().trim();
+  if (value === null || value === undefined) return 'Fraglich';
+
+  const normalized = value
+    .toString()
+    .toLowerCase()
+    // remove common invisible characters that can break matching
+    .replace(/[\uFEFF\u200B\u200C\u200D\u00A0]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return 'Fraglich';
   
   for (const [key, status] of Object.entries(STATUS_MAP)) {
     if (normalized.includes(key)) {
@@ -181,7 +141,29 @@ const mapStatus = (value: unknown): Project['status'] => {
 // ============================================================================
 
 /**
- * Parst eine Excel-Datei und gibt die Projekte zurück
+ * Parses the Honorar-Prognoseliste Excel file.
+ * 
+ * File structure (from documentation):
+ * - Row 1-3: Metadata (Kundengruppe, Zeitraum, Stand)
+ * - Row 4: Empty
+ * - Row 5: Header row
+ * - Row 6+: Data (3-level hierarchy: Group → Hauptjob → Sub-job)
+ * 
+ * Columns (A-K):
+ * - A: Jobnummer
+ * - B: Jobname
+ * - C: Starttermin (DD.MM.YYYY as text)
+ * - D: Endtermin (DD.MM.YYYY as text)
+ * - E: Prognose (REMOVED FOR PRIVACY - empty is valid)
+ * - F: Umsatzwahrscheinlichkeit
+ * - G: Angebot (REMOVED FOR PRIVACY - empty is valid)
+ * - H: Aufwand (REMOVED FOR PRIVACY - empty is valid)
+ * - I: Ausgangsrechnungen (HAS VALUES)
+ * - J: Projekt Manager 1 (removed)
+ * - K: Controller 1 (removed)
+ * 
+ * CRITICAL: Only Sub-jobs (suffix ≠ -00) should be imported.
+ * Hauptjobs (-00) and Group rows contain only SUM formulas.
  */
 export const parseExcelFile = async (
   file: File,
@@ -195,186 +177,207 @@ export const parseExcelFile = async (
         const data = new Uint8Array(e.target?.result as ArrayBuffer);
         const workbook = XLSX.read(data, { type: 'array', cellDates: true });
         
-        // Erstes Worksheet
-        const sheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[sheetName];
+        // Find "Prognose" sheet or use first sheet
+        let sheetName = workbook.SheetNames.find(name => 
+          name.toLowerCase().includes('prognose')
+        ) || workbook.SheetNames[0];
         
-        // Als Array von Arrays lesen für manuelle Header-Suche
-        const rawData = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as unknown[][];
+        const worksheet = workbook.Sheets[sheetName];
+        const rawData = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' }) as unknown[][];
 
-        // 1. Metadata extrahieren (erste 5 Zeilen)
+        // 1. Extract metadata from rows 1-3
         let year = new Date().getFullYear().toString();
         let stand = '';
+        let kundengruppe = '';
         
-        for (let i = 0; i < Math.min(5, rawData.length); i++) {
-          const rowStr = rawData[i]?.join(' ') || '';
-          
-          // Jahr aus "Zeitraum: 01.01.2026 - 31.12.2026"
-          const yearMatch = rowStr.match(/Zeitraum.*?(\d{4})/);
-          if (yearMatch) {
-            year = yearMatch[1];
-          }
-          
-          // Stand aus "Stand: 15.01.2026 15:58"
-          const standMatch = rowStr.match(/Stand:\s*(.+)/);
-          if (standMatch) {
-            stand = standMatch[1].trim();
-          }
-        }
-
-        // 2. Header-Zeile finden (suche nach "Jobnummer")
-        let headerRowIndex = -1;
-        for (let i = 0; i < Math.min(10, rawData.length); i++) {
+        for (let i = 0; i < Math.min(4, rawData.length); i++) {
           const row = rawData[i];
-          if (row?.some((cell) => cell?.toString().toLowerCase().includes('jobnummer'))) {
-            headerRowIndex = i;
-            break;
+          if (!row) continue;
+          
+          const cellA = row[0]?.toString().trim() || '';
+          const cellB = row[1]?.toString().trim() || '';
+          
+          if (cellA.toLowerCase().includes('kundengruppe')) {
+            kundengruppe = cellB;
+          }
+          if (cellA.toLowerCase().includes('zeitraum')) {
+            const yearMatch = cellB.match(/(\d{4})/);
+            if (yearMatch) {
+              year = yearMatch[1];
+            }
+          }
+          if (cellA.toLowerCase().includes('stand')) {
+            stand = cellB;
           }
         }
 
-        if (headerRowIndex === -1) {
-          throw new Error('Header-Zeile mit "Jobnummer" nicht gefunden. Bitte prüfe das Excel-Format.');
+        // 2. Row 5 (index 4) is the header row
+        const HEADER_ROW_INDEX = 4;
+        const headers = rawData[HEADER_ROW_INDEX];
+        
+        if (!headers) {
+          throw new Error('Header-Zeile (Zeile 5) nicht gefunden.');
         }
 
-        // 3. Header analysieren und Spalten-Indizes speichern
-        const headers = rawData[headerRowIndex];
-        const columnMap: Record<string, number> = {};
-        const monthColumns: { index: number; month: keyof Project['monthly'] }[] = [];
+        // 3. Build column index map
+        // Known fixed positions (A=0 … K=10) per the Honorar-Prognoseliste spec:
+        const KNOWN_POSITIONS: Record<string, number> = {
+          jobnummer:          0,  // A
+          jobname:            1,  // B
+          starttermin:        2,  // C
+          endtermin:          3,  // D
+          prognose:           4,  // E  (intentionally empty – privacy)
+          status:             5,  // F  Umsatzwahrscheinlichkeit
+          angebot:            6,  // G  (intentionally empty – privacy)
+          aufwand:            7,  // H  (intentionally empty – privacy)
+          ausgangsrechnungen: 8,  // I
+          projektManager:     9,  // J  (intentionally empty – privacy)
+          controller:        10,  // K  (intentionally empty – privacy)
+        };
+
+        // Start with the known positions, then try to override from actual headers
+        const columnIndices: Record<string, number> = { ...KNOWN_POSITIONS };
+
+        const headerMapping: Array<{ patterns: string[]; field: string }> = [
+          { patterns: ['jobnummer'],                     field: 'jobnummer' },
+          { patterns: ['jobname', 'job name'],           field: 'jobname' },
+          { patterns: ['starttermin', 'start'],          field: 'starttermin' },
+          { patterns: ['endtermin', 'end'],              field: 'endtermin' },
+          { patterns: ['prognose'],                      field: 'prognose' },
+          // Multiple spellings for "Umsatzwahrscheinlichkeit" to handle encoding issues
+          { patterns: ['umsatzwahrscheinlichkeit', 'wahrscheinlichkeit', 'umsatz'],
+                                                         field: 'status' },
+          { patterns: ['angebot'],                       field: 'angebot' },
+          { patterns: ['aufwand'],                       field: 'aufwand' },
+          { patterns: ['ausgangsrechnungen', 'ausgangs'],field: 'ausgangsrechnungen' },
+          { patterns: ['projekt manager', 'projektmanager', 'manager'], field: 'projektManager' },
+          { patterns: ['controller'],                    field: 'controller' },
+        ];
 
         headers.forEach((header, index) => {
-          const cleaned = cleanHeader(header);
-          
-          // Prüfe auf bekannte Spalten
-          if (HEADER_MAP[cleaned]) {
-            columnMap[HEADER_MAP[cleaned] as string] = index;
-          }
-          
-          // Prüfe auf Monats-Spalten
-          for (const [monthKey, monthValue] of Object.entries(MONTH_MAP)) {
-            if (cleaned.startsWith(monthKey)) {
-              monthColumns.push({ index, month: monthValue });
+          if (!header) return;
+          const normalized = header.toString().toLowerCase().trim()
+            // strip BOM and other invisible characters
+            .replace(/^\uFEFF/, '').replace(/\u00A0/g, ' ');
+
+          for (const { patterns, field } of headerMapping) {
+            if (patterns.some(p => normalized.includes(p))) {
+              columnIndices[field] = index;
               break;
             }
           }
         });
 
-        // 4. Datenzeilen parsen
+        console.log('[ExcelParser] Detected column indices:', columnIndices);
+
+        // Validate required columns
+        if (columnIndices['jobnummer'] === undefined) {
+          throw new Error('Spalte "Jobnummer" nicht gefunden.');
+        }
+        if (columnIndices['jobname'] === undefined) {
+          throw new Error('Spalte "Jobname" nicht gefunden.');
+        }
+
+        // 4. Parse data rows (starting from row 6, index 5)
         const projects: Project[] = [];
-        const idPrefix = department === 'teamx' ? 'TMX-' : '';
-
-        // Begriffe die auf Summen-/Metazeilen hindeuten (case-insensitive)
-        const SKIP_PATTERNS = [
-          'gesamtsumme', 'gesamt', 'summe', 'total', 'zwischensumme',
-          'zusammenfassung', 'sum', 'subtotal', '---', '***',
-          'legende', 'hinweis', 'anmerkung', 'note', 'footer',
-          'seite', 'page', 'ende', 'end'
-        ];
+        const DATA_START_ROW = 5;
         
-        // Regex für ungültige Jobnummern (nur Zahlen/Sonderzeichen ohne Struktur)
-        const INVALID_JOBNUMMER_PATTERNS = [
-          /^[\s\-\_\.\,\;\:]+$/,  // Nur Sonderzeichen
-          /^\d{1,2}$/,            // Nur 1-2 Ziffern (wahrscheinlich Zeilennummer)
-          /^[a-z]$/i,             // Nur ein Buchstabe
-        ];
+        let currentGroup = '';
+        let skippedHauptjobs = 0;
+        let skippedGroups = 0;
+        let importedSubjobs = 0;
 
-        for (let i = headerRowIndex + 1; i < rawData.length; i++) {
+        for (let i = DATA_START_ROW; i < rawData.length; i++) {
           const row = rawData[i];
-          
-          // Komplett leere Zeile überspringen
           if (!row || row.length === 0) continue;
-          
-          // Prüfe ob die Zeile überhaupt Daten hat (nicht nur leere Zellen)
-          const hasAnyData = row.some(cell => 
-            cell !== undefined && cell !== null && cell.toString().trim() !== ''
-          );
-          if (!hasAnyData) continue;
 
-          // Jobnummer auslesen (kann bei merged cells leer sein)
-          let jobnummerRaw = row[columnMap['jobnummer']];
+          const jobnummerRaw = row[columnIndices['jobnummer']];
+          const jobnameRaw = row[columnIndices['jobname']];
           
-          // Bei merged cells: xlsx gibt nur in der ersten Zeile einen Wert
-          // Wenn leer, könnte es eine Fortsetzung sein - aber wir brauchen eine eindeutige ID
-          if (!jobnummerRaw || jobnummerRaw.toString().trim() === '') {
-            // Ohne Jobnummer können wir das Projekt nicht eindeutig identifizieren
-            // Überspringe diese Zeile
+          const rowType = detectRowType(jobnummerRaw, jobnameRaw);
+
+          // Track current group for context (not used for import, but useful for debugging)
+          if (rowType === 'group') {
+            currentGroup = jobnummerRaw?.toString().trim() || '';
+            skippedGroups++;
             continue;
           }
 
-          let jobnummer = jobnummerRaw.toString().trim();
-          
-          // Prüfe ob es eine Summenzeile ist
-          const jobnummerLower = jobnummer.toLowerCase();
-          const isSkipRow = SKIP_PATTERNS.some(pattern => 
-            jobnummerLower.includes(pattern)
-          );
-          if (isSkipRow) continue;
+          // Skip Gesamtsumme
+          if (rowType === 'gesamtsumme') {
+            continue;
+          }
 
-          // Jobname auslesen und validieren
-          const jobnameRaw = row[columnMap['jobname']];
+          // Skip empty rows
+          if (rowType === 'empty') {
+            continue;
+          }
+
+          // Skip Hauptjob rows (-00 suffix) - they only contain SUM formulas
+          if (rowType === 'hauptjob') {
+            skippedHauptjobs++;
+            continue;
+          }
+
+          // Only import Sub-jobs
+          if (rowType !== 'subjob') {
+            continue;
+          }
+
+          const jobnummer = jobnummerRaw?.toString().trim() || '';
           const jobname = jobnameRaw?.toString().trim() || '';
-          
-          // Prüfe ob Jobname eine Summenzeile ist
-          const jobnameLower = jobname.toLowerCase();
-          const isJobnameSkip = SKIP_PATTERNS.some(pattern => 
-            jobnameLower.includes(pattern)
-          );
-          if (isJobnameSkip) continue;
-          
-          // Leere Jobnamen überspringen - das sind keine echten Projekte
-          if (!jobname || jobname === '') {
+
+          if (!jobnummer || !jobname) {
             continue;
           }
 
-          // Prüfe ob Jobnummer wie eine echte Projektnummer aussieht
-          // Typische Formate: "14-04-0012", "TMX-001", "13814-1-20", etc.
-          // Muss mindestens 3 Zeichen haben und darf nicht nur aus Sonderzeichen bestehen
-          const isInvalidJobnummer = 
-            jobnummer.length < 3 ||
-            INVALID_JOBNUMMER_PATTERNS.some(pattern => pattern.test(jobnummer));
-          
-          if (isInvalidJobnummer) {
-            // Könnte eine Beschreibung oder Summenzeile sein
-            continue;
-          }
-          
-          // Team x ID-Prefix hinzufügen falls nicht vorhanden
-          if (department === 'teamx' && !jobnummer.startsWith('TMX-')) {
-            jobnummer = idPrefix + jobnummer;
+          // Extract values
+          const prognoseValue = parseGermanNumber(row[columnIndices['prognose']]);
+          const angebotValue = parseGermanNumber(row[columnIndices['angebot']]);
+          const aufwandValue = parseGermanNumber(row[columnIndices['aufwand']]);
+          const ausgangsrechnungenValue = parseGermanNumber(row[columnIndices['ausgangsrechnungen']]);
+
+          // Debug: log status cell value for first 5 rows
+          if (importedSubjobs < 5) {
+            console.log(`[ExcelParser] Row ${i} status col ${columnIndices['status']} =`, row[columnIndices['status']]);
           }
 
-          // Monatliche Verteilung extrahieren
-          const monthly: Project['monthly'] = {
-            jan: 0, feb: 0, mar: 0, apr: 0, mai: 0, jun: 0,
-            jul: 0, aug: 0, sep: 0, okt: 0, nov: 0, dez: 0,
-          };
+          // Since Prognose might be empty, use Ausgangsrechnungen as fallback if available
+          // This is business logic: if no forecast exists, use actual invoiced amount
+          const effectivePrognose = prognoseValue > 0 ? prognoseValue : ausgangsrechnungenValue;
 
-          monthColumns.forEach(({ index, month }) => {
-            const value = row[index];
-            if (value !== undefined && value !== null) {
-              monthly[month] = parseGermanNumber(value);
-            }
-          });
-
-          // Projekt-Objekt erstellen
+          // Build project object
           const project: Project = {
             id: generateId(),
-            jobnummer,
+            jobnummer: department === 'teamx' && !jobnummer.startsWith('TMX-') 
+              ? `TMX-${jobnummer}` 
+              : jobnummer,
             jobname,
-            starttermin: parseGermanDate(row[columnMap['starttermin']]),
-            endtermin: parseGermanDate(row[columnMap['endtermin']]),
-            projektManager: row[columnMap['projektManager']]?.toString().trim() || '',
-            controller: row[columnMap['controller']]?.toString().trim() || '',
-            status: mapStatus(row[columnMap['status']]),
-            prognose: parseGermanNumber(row[columnMap['prognose']]),
-            angebot: parseGermanNumber(row[columnMap['angebot']]),
-            aufwand: parseGermanNumber(row[columnMap['aufwand']]),
-            ausgangsrechnungen: parseGermanNumber(row[columnMap['ausgangsrechnungen']]),
+            starttermin: parseGermanDate(row[columnIndices['starttermin']]),
+            endtermin: parseGermanDate(row[columnIndices['endtermin']]),
+            projektManager: row[columnIndices['projektManager']]?.toString().trim() || '',
+            controller: row[columnIndices['controller']]?.toString().trim() || '',
+            status: mapStatus(row[columnIndices['status']]),
+            prognose: effectivePrognose,
+            angebot: angebotValue,
+            aufwand: aufwandValue,
+            ausgangsrechnungen: ausgangsrechnungenValue,
             department,
-            monthly,
+            monthly: {
+              jan: 0, feb: 0, mar: 0, apr: 0, mai: 0, jun: 0,
+              jul: 0, aug: 0, sep: 0, okt: 0, nov: 0, dez: 0,
+            },
           };
 
           projects.push(project);
+          importedSubjobs++;
         }
+
+        console.log(`[ExcelParser] Import summary for ${file.name}:`);
+        console.log(`  - Skipped ${skippedGroups} group rows`);
+        console.log(`  - Skipped ${skippedHauptjobs} Hauptjob rows (-00)`);
+        console.log(`  - Imported ${importedSubjobs} Sub-job rows`);
+        console.log(`  - Total projects: ${projects.length}`);
 
         resolve({
           projects,
@@ -402,9 +405,6 @@ export const parseExcelFile = async (
 // DIFF/CHANGE DETECTION
 // ============================================================================
 
-/**
- * Vergleicht importierte Projekte mit existierenden und erstellt Change-Log
- */
 export const calculateChanges = (
   newProjects: Project[],
   existingProjects: Project[]
@@ -416,7 +416,6 @@ export const calculateChanges = (
     const existing = existingMap.get(newProject.jobnummer);
 
     if (!existing) {
-      // Neues Projekt
       changes.push({
         id: newProject.id,
         type: 'new',
@@ -424,7 +423,6 @@ export const calculateChanges = (
         jobname: newProject.jobname,
       });
     } else {
-      // Prüfe auf Änderungen
       const changedFields: string[] = [];
 
       if (existing.prognose !== newProject.prognose) {
@@ -453,33 +451,19 @@ export const calculateChanges = (
         changedFields.push('status');
       }
 
-      if (existing.aufwand !== newProject.aufwand) {
+      if (existing.ausgangsrechnungen !== newProject.ausgangsrechnungen) {
         changes.push({
           id: newProject.id,
           type: 'updated',
           jobnummer: newProject.jobnummer,
           jobname: newProject.jobname,
-          field: 'Aufwand',
-          oldValue: existing.aufwand,
-          newValue: newProject.aufwand,
+          field: 'Ausgangsrechnungen',
+          oldValue: existing.ausgangsrechnungen,
+          newValue: newProject.ausgangsrechnungen,
         });
-        changedFields.push('aufwand');
+        changedFields.push('ausgangsrechnungen');
       }
 
-      if (existing.angebot !== newProject.angebot) {
-        changes.push({
-          id: newProject.id,
-          type: 'updated',
-          jobnummer: newProject.jobnummer,
-          jobname: newProject.jobname,
-          field: 'Angebot',
-          oldValue: existing.angebot,
-          newValue: newProject.angebot,
-        });
-        changedFields.push('angebot');
-      }
-
-      // Falls keine Änderungen gefunden
       if (changedFields.length === 0) {
         changes.push({
           id: newProject.id,
@@ -491,7 +475,6 @@ export const calculateChanges = (
     }
   }
 
-  // Sortiere: Neue zuerst, dann Updates, dann Unchanged
   return changes.sort((a, b) => {
     const order = { new: 0, updated: 1, unchanged: 2 };
     return order[a.type] - order[b.type];

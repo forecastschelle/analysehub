@@ -14,6 +14,7 @@ interface ElectronDBAPI {
   getMode: () => Promise<string | null>;
   setMode: (mode: string) => Promise<boolean>;
   getDataDir: () => Promise<string>;
+  openDataDir?: () => Promise<boolean>;
 }
 
 interface ElectronAPI {

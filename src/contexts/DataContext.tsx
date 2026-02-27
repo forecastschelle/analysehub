@@ -17,6 +17,7 @@ import {
   saveData,
   getDataMode as getStoredDataMode,
   setDataMode as setStoredDataMode,
+  isElectron,
   loadLegacyData,
   migrateLocalStorageToFile,
 } from '@/utils/storage';
@@ -67,10 +68,6 @@ interface DataContextType {
   getFilteredProjects: (viewFilter?: ViewFilter) => Project[];
   getFilteredTeamMembers: (viewFilter?: ViewFilter) => TeamMember[];
   isProjectRisky: (jobnummer: string) => boolean;
-
-  // Focus Mode
-  isFocusMode: boolean;
-  toggleFocusMode: () => void;
 
   // Comments
   addComment: (projectId: string, text: string) => void;
@@ -323,7 +320,7 @@ interface SnapshotEntry {
 }
 
 export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
-  const { role } = useAuth();
+  const { role, userName } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [importHistory, setImportHistory] = useState<ImportHistoryEntry[]>([]);
@@ -331,7 +328,6 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
   const [customerNotes, setCustomerNotes] = useState<Record<string, CustomerNote[]>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
-  const [isFocusMode, setIsFocusMode] = useState(false);
   const [dataMode, setDataMode] = useState<'mock' | 'real'>('mock');
   const [snapshots, setSnapshots] = useState<SnapshotEntry[]>([]);
   const [historicalRevenue, setHistoricalRevenue] = useState<HistoricalRevenueRow[]>([]);
@@ -765,6 +761,17 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
       console.warn('Viewer role cannot import data');
       return;
     }
+
+    // Electron safeguard: backup current DB before overwriting via JSON import
+    if (isElectron()) {
+      const current = exportData();
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      // Stored as separate file in the Electron data dir (does not affect active mode)
+      saveData(`backup-${dataMode}-${stamp}`, current).catch((err) =>
+        console.error('Failed to write pre-import backup:', err)
+      );
+    }
+
     setProjects(data.projects);
     setTeamMembers(data.teamMembers);
     setImportHistory(data.importHistory);
@@ -773,7 +780,7 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     setSnapshots(data.snapshots ?? []);
     setHistoricalRevenue(data.historicalRevenue ?? []);
     saveToStorage({ ...data, customerNotes }, dataMode);
-  }, [role, dataMode, customerNotes]);
+  }, [role, dataMode, customerNotes, exportData]);
 
   // -------------------------------------------------------------------------
   // CONTEXT VALUE
@@ -934,10 +941,6 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     [riskJobnummerSet],
   );
 
-  const toggleFocusMode = useCallback(() => {
-    setIsFocusMode((prev) => !prev);
-  }, []);
-
   const addComment = useCallback((projectId: string, text: string) => {
     if (role === 'Team Lead') {
       console.warn('Viewer role cannot add comments');
@@ -948,14 +951,14 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     const newComment: CommentEntry = {
       id: generateId('cmt'),
       text: trimmed,
-      author: 'Current User',
+      author: userName || 'Unbekannt',
       timestamp: new Date().toISOString(),
     };
     setComments((prev) => ({
       ...prev,
       [projectId]: [...(prev[projectId] ?? []), newComment],
     }));
-  }, [role]);
+  }, [role, userName]);
 
   const addCustomerNote = useCallback((customerName: string, text: string) => {
     if (role === 'Team Lead') {
@@ -967,14 +970,14 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     const newNote: CustomerNote = {
       id: generateId('cn'),
       text: trimmed,
-      author: 'Current User',
+      author: userName || 'Unbekannt',
       timestamp: new Date().toISOString(),
     };
     setCustomerNotes((prev) => ({
       ...prev,
       [customerName]: [newNote, ...(prev[customerName] ?? [])],
     }));
-  }, [role]);
+  }, [role, userName]);
 
   const value: DataContextType = {
     // State
@@ -995,10 +998,6 @@ export const DataProvider: React.FC<DataProviderProps> = ({ children }) => {
     getFilteredProjects,
     getFilteredTeamMembers,
     isProjectRisky,
-
-    // Focus Mode
-    isFocusMode,
-    toggleFocusMode,
 
     // Comments
     addComment,

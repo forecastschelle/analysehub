@@ -6,7 +6,6 @@ import { Input } from '@/components/ui/input';
 import { useData } from '@/contexts/DataContext';
 import type { Project } from '@/data/mockData';
 import { cn } from '@/lib/utils';
-import { useAuth } from '@/contexts/AuthContext';
 
 interface ProjectCommentsSheetProps {
   open: boolean;
@@ -16,7 +15,6 @@ interface ProjectCommentsSheetProps {
 
 export const ProjectCommentsSheet = ({ open, onOpenChange, project }: ProjectCommentsSheetProps) => {
   const { comments, addComment } = useData();
-  const { role } = useAuth();
   const [text, setText] = useState('');
 
   const projectComments = useMemo(() => {
@@ -57,10 +55,9 @@ export const ProjectCommentsSheet = ({ open, onOpenChange, project }: ProjectCom
             <Input
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder={role === 'Viewer' ? 'Viewer darf keine Kommentare hinzufügen' : 'Kommentar hinzufügen...'}
-              disabled={role === 'Viewer'}
+              placeholder="Kommentar hinzufügen..."
             />
-            <Button onClick={handleSend} disabled={role === 'Viewer' || text.trim().length === 0} className="gap-2">
+            <Button onClick={handleSend} disabled={text.trim().length === 0} className="gap-2">
               <Send className="w-4 h-4" />
               Senden
             </Button>

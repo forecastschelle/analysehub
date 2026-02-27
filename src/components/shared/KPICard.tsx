@@ -84,11 +84,11 @@ export const KPICard = ({
         </div>
         {icon && (
           <div className={cn(
-            'w-10 h-10 rounded-lg flex items-center justify-center',
-            variant === 'default' && 'bg-muted text-muted-foreground',
-            variant === 'primary' && 'bg-primary/20 text-primary',
-            variant === 'success' && 'bg-success/20 text-success',
-            variant === 'warning' && 'bg-warning/20 text-warning'
+            'flex items-center justify-center shrink-0',
+            variant === 'default' && 'text-muted-foreground',
+            variant === 'primary' && 'text-primary',
+            variant === 'success' && 'text-success',
+            variant === 'warning' && 'text-warning'
           )}>
             {icon}
           </div>

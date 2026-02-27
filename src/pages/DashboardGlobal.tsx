@@ -315,12 +315,12 @@ const DashboardGlobal = () => {
             <h3 className="font-semibold text-foreground mb-4">Aktuelle Projekte</h3>
             <div className="space-y-3">
               {projects.slice(0, 6).map((project) => (
-                <div key={project.id} className="flex items-center justify-between text-sm border-b border-border pb-2">
-                  <div className="min-w-0">
-                    <p className="text-foreground truncate">{project.jobname}</p>
+                <div key={project.id} className="flex items-start gap-3 text-sm border-b border-border pb-2 last:border-0 last:pb-0">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-foreground truncate pr-1">{project.jobname}</p>
                     <p className="text-xs text-muted-foreground">{project.jobnummer}</p>
                   </div>
-                  <div className="text-sm font-mono text-muted-foreground">
+                  <div className="shrink-0 text-sm font-mono text-muted-foreground whitespace-nowrap">
                     {formatCurrency(project.prognose)}
                   </div>
                 </div>

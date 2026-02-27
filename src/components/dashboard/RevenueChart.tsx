@@ -43,7 +43,7 @@ export const RevenueChart = ({ data, viewFilter, viewLabel }: RevenueChartProps)
         <div>
           <h3 className="font-semibold text-foreground">Umsatz über Zeit</h3>
           <p className="text-sm text-muted-foreground">
-            {viewFilter === 'global' ? 'Client Hub + Team x kombiniert' : `Nur ${viewLabel}`}
+            {viewFilter === 'global' ? 'Client Hub + team x kombiniert' : `Nur ${viewLabel}`}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -104,12 +104,12 @@ export const RevenueChart = ({ data, viewFilter, viewLabel }: RevenueChartProps)
               }}
               formatter={(value: number, name: string) => [
                 formatCurrency(value),
-                name === 'hub' ? 'Client Hub' : 'Team x',
+                name === 'hub' ? 'Client Hub' : 'team x',
               ]}
             />
             {viewFilter === 'global' && (
               <Legend
-                formatter={(value) => (value === 'hub' ? 'Client Hub' : 'Team x')}
+                formatter={(value) => (value === 'hub' ? 'Client Hub' : 'team x')}
                 wrapperStyle={{ paddingTop: '10px' }}
               />
             )}
@@ -169,12 +169,12 @@ export const RevenueChart = ({ data, viewFilter, viewLabel }: RevenueChartProps)
               }}
               formatter={(value: number, name: string) => [
                 formatCurrency(value),
-                name === 'hub' ? 'Client Hub' : 'Team x',
+                name === 'hub' ? 'Client Hub' : 'team x',
               ]}
             />
             {viewFilter === 'global' && (
               <Legend
-                formatter={(value) => (value === 'hub' ? 'Client Hub' : 'Team x')}
+                formatter={(value) => (value === 'hub' ? 'Client Hub' : 'team x')}
                 wrapperStyle={{ paddingTop: '10px' }}
               />
             )}

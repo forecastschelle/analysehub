@@ -2,7 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatCurrency, type Project } from '@/data/mockData';
 
-export const exportProjectsToPDF = (projects: Project[]) => {
+export const exportProjectsToPDF = (projects: Project[], fileName?: string) => {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
 
   // Header band
@@ -61,5 +61,5 @@ export const exportProjectsToPDF = (projects: Project[]) => {
     },
   });
 
-  doc.save('projekte_export.pdf');
+  doc.save(fileName ? `${fileName}.pdf` : 'projekte_export.pdf');
 };

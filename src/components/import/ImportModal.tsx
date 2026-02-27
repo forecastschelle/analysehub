@@ -184,7 +184,7 @@ export const ImportModal = ({ open, onOpenChange }: ImportModalProps) => {
     }
   };
 
-  const sourceLabel = source === 'client-hub' ? 'Client Hub' : source === 'historical' ? 'Umsatzdaten' : 'Team x';
+  const sourceLabel = source === 'client-hub' ? 'Client Hub' : source === 'historical' ? 'Umsatzdaten' : 'team x';
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => {
@@ -265,7 +265,7 @@ export const ImportModal = ({ open, onOpenChange }: ImportModalProps) => {
                   <div className="w-12 h-12 rounded-xl bg-purple-500/20 flex items-center justify-center mb-4">
                     <Layers className="w-6 h-6 text-purple-400" />
                   </div>
-                  <h4 className="font-semibold text-foreground mb-1">Team x</h4>
+                  <h4 className="font-semibold text-foreground mb-1">team x</h4>
                   <p className="text-xs text-muted-foreground">
                     Projektdaten (IDs werden mit TMX- prefixiert)
                   </p>
@@ -312,7 +312,7 @@ export const ImportModal = ({ open, onOpenChange }: ImportModalProps) => {
             >
               {source === 'historical' && (
                 <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-sm text-amber-700 dark:text-amber-400">
-                  Excel-Datei mit Sheets pro Jahr (z.B. "2024", "2025"). Spalte A = Kunde, Spalten B–M = Monate 1–12.
+                  Excel-Datei mit Sheets pro Jahr (z.B. "2024", "2025"). Spalte A = Kunde, Spalten C-N = Monate 1-12, Spalte O = Gesamt.
                 </div>
               )}
               <div
@@ -618,6 +618,9 @@ export const ImportModal = ({ open, onOpenChange }: ImportModalProps) => {
                   </p>
                   <p className="text-xs text-muted-foreground mt-1">
                     in {sourceLabel}
+                  </p>
+                  <p className="text-xs text-amber-600 mt-2">
+                    Kundennotizen bleiben erhalten und werden nicht ueberschrieben.
                   </p>
                 </>
               )}
