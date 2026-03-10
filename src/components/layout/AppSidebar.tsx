@@ -24,9 +24,9 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { useWorkspace, type ViewFilter } from '@/contexts/WorkspaceContext';
 
 const workspaceLogos: Record<ViewFilter, { light: string; dark: string }> = {
-  global: { light: '/assets/osk-logo.svg', dark: '/assets/osk-logo-red.svg' },
-  'client-hub': { light: '/assets/hub-logo.svg', dark: '/assets/hub-logo.svg' },
-  teamx: { light: '/assets/teamx-logo-light.svg', dark: '/assets/teamx-logo-dark.svg' },
+  global: { light: './assets/osk-logo.svg', dark: './assets/osk-logo-red.svg' },
+  'client-hub': { light: './assets/hub-logo.svg', dark: './assets/hub-logo.svg' },
+  teamx: { light: './assets/teamx-logo-light.svg', dark: './assets/teamx-logo-dark.svg' },
 };
 
 const workspaceLabels: Record<ViewFilter, string> = {

@@ -36,7 +36,7 @@ export function LoginScreen({ onSubmit }: LoginScreenProps) {
         <CardHeader className="text-center pb-2">
           <div className="mx-auto mb-2 flex items-center justify-center">
             <img
-              src="/assets/osk-logo.svg"
+              src="./assets/osk-logo.svg"
               alt="OSK Logo"
               className="h-14 w-auto object-contain"
             />
